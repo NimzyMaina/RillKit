@@ -89,6 +89,7 @@ jobs:
       RILLKIT_TEST_BACKEND: ${{ matrix.backend }}
     steps:
       - if: needs.changes.outputs.sdk != 'true'
+        working-directory: .
         run: echo "No Python SDK changes; skipping."
       - if: needs.changes.outputs.sdk == 'true'
         uses: actions/checkout@v5
@@ -119,6 +120,7 @@ jobs:
       RILLKIT_TEST_CLUSTER_NODES: 127.0.0.1:7101
     steps:
       - if: needs.changes.outputs.sdk != 'true'
+        working-directory: .
         run: echo "No Python SDK changes; skipping."
       - if: needs.changes.outputs.sdk == 'true'
         uses: actions/checkout@v5
