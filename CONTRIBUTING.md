@@ -165,6 +165,11 @@ one test that validates real messages.
 Docs (from the repository root): `npm install`, then `npx vitepress build docs`. The build fails
 on dead links, so run it after any docs change.
 
+The GitHub Pages build (`docs.yml` → `scripts/build-docs.mjs`) injects Umami into the built HTML
+only when `UMAMI_SCRIPT_URL` and `UMAMI_WEBSITE_ID` are set as repository variables; leave them
+unset to keep forks and other deployments untracked. `UMAMI_RECORDER_URL` adds replays and
+`UMAMI_DOMAINS` restricts tracking to the pages hostname.
+
 ### The server and the dashboard
 
 ```bash

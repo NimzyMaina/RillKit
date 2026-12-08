@@ -69,6 +69,59 @@ function fail(msg) {
   process.exit(1)
 }
 
+const UMAMI_SCRIPT_URL = (process.env.UMAMI_SCRIPT_URL ?? '').trim()
+const UMAMI_WEBSITE_ID = (process.env.UMAMI_WEBSITE_ID ?? '').trim()
+const UMAMI_RECORDER_URL = (process.env.UMAMI_RECORDER_URL ?? '').trim()
+const UMAMI_DOMAINS = (process.env.UMAMI_DOMAINS ?? '').trim()
+const UMAMI_MARKER = '<!-- umami:analytics -->'
+
+function escapeAttr(value) {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/** The Umami tags for the built docs, or '' when this deployment has not opted in. */
+function umamiTags() {
+  if (!UMAMI_SCRIPT_URL || !UMAMI_WEBSITE_ID) return ''
+  const domains = UMAMI_DOMAINS ? ` data-domains="${escapeAttr(UMAMI_DOMAINS)}"` : ''
+  const tags = [
+    `<script defer src="${escapeAttr(UMAMI_SCRIPT_URL)}" data-website-id="${escapeAttr(UMAMI_WEBSITE_ID)}"` +
+      ` data-performance="true" data-errors="true"${domains}></script>`,
+  ]
+  if (UMAMI_RECORDER_URL) {
+    tags.push(
+      `<script defer src="${escapeAttr(UMAMI_RECORDER_URL)}" data-website-id="${escapeAttr(UMAMI_WEBSITE_ID)}"${domains}></script>`,
+    )
+  }
+  return tags.join('\n')
+}
+
+/** Injects the tags into every built page, including the version snapshots. */
+function injectUmami(siteDir, tags) {
+  if (!tags) return 0
+  let count = 0
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full)
+      } else if (entry.name.endsWith('.html')) {
+        const html = readFileSync(full, 'utf8')
+        if (html.includes(UMAMI_MARKER)) continue
+        const head = html.indexOf('<head>')
+        const next = head === -1
+          ? html.replace('</head>', `${UMAMI_MARKER}\n${tags}\n</head>`)
+          : `${html.slice(0, head + 6)}\n${UMAMI_MARKER}\n${tags}${html.slice(head + 6)}`
+        if (next !== html) {
+          writeFileSync(full, next)
+          count += 1
+        }
+      }
+    }
+  }
+  walk(siteDir)
+  return count
+}
+
 function run(cmd, args, { cwd, env } = {}) {
   log(`$ ${cmd} ${args.join(' ')}${cwd && cwd !== ROOT ? `   (in ${cwd})` : ''}`)
   const res = spawnSync(cmd, args, { cwd: cwd ?? ROOT, env: { ...process.env, ...env }, stdio: 'inherit' })
@@ -148,6 +201,12 @@ function buildSnapshot(t, tags, work) {
 }
 
 function main() {
+  if (Boolean(UMAMI_SCRIPT_URL) !== Boolean(UMAMI_WEBSITE_ID)) {
+    fail('set both UMAMI_SCRIPT_URL and UMAMI_WEBSITE_ID, or neither')
+  }
+  if (UMAMI_RECORDER_URL && !UMAMI_SCRIPT_URL) {
+    fail('UMAMI_RECORDER_URL needs UMAMI_SCRIPT_URL and UMAMI_WEBSITE_ID')
+  }
   const tags = listStableTags(ROOT, { overrides, includeRealTags: !opts['no-tags'] })
   log(tags.length ? `stable tags: ${tags.map((t) => `${t.tag}@${t.sha.slice(0, 7)}`).join(', ')}` : 'no stable tags: building latest only')
   for (const t of tags.filter((t) => !t.docs)) log(`${t.tag}: notice: skipped, ${t.reason}`)
@@ -208,6 +267,12 @@ function main() {
       skipped: tags.filter((t) => !t.docs).map(({ tag, sha, reason }) => ({ tag, sha, reason })),
     }
     writeFileSync(join(site, MANIFEST_FILE), `${JSON.stringify(manifest, null, 2)}\n`)
+
+    const umami = umamiTags()
+    if (umami) {
+      const injected = injectUmami(site, umami)
+      log(`umami: injected the tracker into ${injected} HTML files`)
+    }
 
     rmSync(outDir, { recursive: true, force: true })
     mkdirSync(dirname(outDir), { recursive: true })

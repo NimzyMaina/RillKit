@@ -18,6 +18,19 @@ import RillStart from './components/RillStart.vue'
 import RillControl from './components/RillControl.vue'
 import RillDivider from './components/RillDivider.vue'
 import VersionSwitcher from './components/VersionSwitcher.vue'
+import { track } from './analytics'
+
+// VitePress renders a copy button in every code block; track the copy without patching the theme.
+if (typeof window !== 'undefined') {
+  window.addEventListener('click', (event) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    const button = target.closest('div[class*="language-"] > button.copy')
+    if (!button) return
+    const language = button.parentElement?.className.match(/language-([^\s]+)/)?.[1] ?? 'unknown'
+    track('docs_copy_code', { language, path: window.location.pathname })
+  })
+}
 
 export default {
   extends: DefaultTheme,
