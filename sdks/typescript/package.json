@@ -1,6 +1,6 @@
 {
   "name": "rillkit",
-  "version": "0.1.0",
+  "version": "0.4.3",
   "description": "Publish and consume Redis and Valkey streams: consumer groups, retries, DLQ, ack policies and middleware.",
   "type": "module",
   "license": "Apache-2.0",

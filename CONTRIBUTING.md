@@ -274,6 +274,19 @@ Only with the maintainer's approval.
 3. Merge to `main`; the maintainer tags `vX.Y.Z`. The tag triggers `release.yml` (PyPI) and a
    docs snapshot. Plain `vX.Y.Z` tags belong to the Python SDK; other SDKs use prefixed tags.
 
+### Release the TypeScript SDK
+
+Only with the maintainer's approval. The version lives in `sdks/typescript/package.json` and
+`sdks/typescript/src/version.ts` (a test keeps them equal). Add a "From X to Y" section to
+`docs/typescript/guide/upgrading.md` for a patch or a breaking-change note for a minor. Merge to
+`main`, then tag `node-vX.Y.Z`; `release-typescript.yml` checks that the tag matches the package
+version and that the commit is on `main`, then publishes to npm.
+
+Coordinated releases share one `X.Y.Z`: when a change touches `spec/` or both SDKs, bump both,
+merge, then push the Python `vX.Y.Z` tag and the TypeScript `node-vX.Y.Z` tag from the **same
+`main` commit**. A fix that only affects one SDK bumps that package's patch on its own; the next
+coordinated release brings both back to the same version. The tag prefixes stay language-specific.
+
 ## 6. Recipe: a new SDK in another language
 
 1. **Layout:** `sdks/<language>/` with that ecosystem's normal tooling (npm or pnpm, Gradle or
@@ -292,7 +305,8 @@ Only with the maintainer's approval.
    stream and group (one publishes, the other consumes, failures reach the DLQ, replay works).
 6. **CI:** `.github/workflows/<language>.yml` triggered by `sdks/<language>/**` and `spec/**`,
    running against Redis and Valkey, standalone and cluster (`scripts/test-cluster.sh`).
-7. **Releases:** tags prefixed with the language (`node-v0.1.0`), never plain `vX.Y.Z`.
+7. **Releases:** tags prefixed with the language (`node-v0.4.3`), never plain `vX.Y.Z`, and the
+   same `X.Y.Z` as the other SDKs.
 8. **Docs** for the language, and a row in the SDK table of the root `README.md`.
 
 ## 7. Known pitfalls

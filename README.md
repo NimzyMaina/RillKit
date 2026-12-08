@@ -11,15 +11,15 @@ plane that pauses, drains and scales workers while they run.
 | Language | Package | Source | Status |
 | --- | --- | --- | --- |
 | Python 3.9+ | [`rillkit`](https://pypi.org/project/rillkit/) | [`sdks/python`](sdks/python) | released |
-| TypeScript / Node.js | `rillkit` on npm | [`sdks/typescript`](sdks/typescript) | in progress |
+| TypeScript / Node.js | [`rillkit`](https://www.npmjs.com/package/rillkit) | [`sdks/typescript`](sdks/typescript) | released |
 
 ```bash
 pip install rillkit
 ```
 
-TypeScript (Node.js, Bun and Deno) is in progress; Java and .NET are planned. Every SDK follows
-the same [specification](spec), so workers written in different languages can share streams,
-consumer groups, DLQs and a control plane.
+TypeScript (Node.js, Bun and Deno) is available; Java and .NET are planned. Every SDK follows the
+same [specification](spec), so workers written in different languages can share streams, consumer
+groups, DLQs and a control plane.
 
 ## The control plane
 

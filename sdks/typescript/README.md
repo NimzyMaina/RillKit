@@ -4,10 +4,10 @@ Publish and consume Redis and Valkey streams with consumer groups, retries, a de
 ack policies and middleware. This package follows the shared [RillKit specification](../../spec)
 so workers in different languages can share streams, groups, DLQs and a control plane.
 
-> **Status: Phase 5 Relay and observability.** Publish, consumer groups, ack policies, retries,
-> DLQ, replay, heartbeats, lifecycle, middleware, tracing, schema validation, config files, the
-> direct control plane, Relay mode, log capture and trace records are implemented. The package
-> is not published yet and the API may change before `0.1.0`.
+> **Status: 0.4.3.** Publish, consumer groups, ack policies, retries, DLQ, replay, heartbeats,
+> lifecycle, middleware, tracing, schema validation, config files, the direct control plane,
+> Relay mode, log capture and trace records are implemented. Coordinated releases share the Python
+> SDK's version numbers, and the API may change within the `0.x` series.
 
 ## Requirements
 

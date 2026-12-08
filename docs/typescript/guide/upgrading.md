@@ -1,18 +1,24 @@
 # Upgrading
 
-The TypeScript SDK starts at `0.1.0` and follows semantic versioning within the `0.x` series:
-breaking changes get a minor bump while the API is still settling, and are called out here and in
-the release notes.
+The TypeScript SDK uses the same version numbers as the Python SDK for coordinated releases. Its
+first release is `0.4.3`, matching the Python release with the same features and fixes. A fix that
+only affects one SDK may take a patch of its own; the next coordinated release brings both back
+together. There are no TypeScript releases before `0.4.3`: the number marks the first matching
+release, not a backfilled history.
+
+Within the `0.x` series the SDK follows semantic versioning: breaking changes get a minor bump
+while the API is still settling, and are called out here and in the release notes.
 
 The package is ESM-only. Use `import`, or `await import("rillkit")` from CommonJS tooling that
 cannot load ESM directly.
 
 ## Release tags
 
-TypeScript releases use their own tags: `node-v0.1.0` for a stable release and
-`node-v0.1.0-rc.1` for a prerelease. Plain `vX.Y.Z` tags belong to the Python SDK and also
-trigger its docs snapshots; never use one for TypeScript. A `node-v*` tag runs the npm release
-workflow only after the package version matches the tag.
+TypeScript releases use their own tags: `node-v0.4.3` for a stable release and
+`node-v0.5.0-rc.1` for a prerelease. The same version ships as `v0.4.3` on the Python side, from
+the same commit. Plain `vX.Y.Z` tags belong to the Python SDK and also trigger its docs
+snapshots; never use one for TypeScript. A `node-v*` tag runs the npm release workflow only after
+the package version matches the tag.
 
 ## Compatibility
 

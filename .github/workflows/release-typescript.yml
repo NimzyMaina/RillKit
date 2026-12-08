@@ -2,8 +2,8 @@ name: Release TypeScript SDK
 
 # Publishes sdks/typescript to npm from a node-vX.Y.Z tag:
 #
-#   git tag -a node-v0.1.0 -m "TypeScript SDK 0.1.0"
-#   git push origin node-v0.1.0
+#   git tag -a node-v0.4.3 -m "TypeScript SDK 0.4.3"
+#   git push origin node-v0.4.3
 #
 # Plain vX.Y.Z tags belong to the Python SDK and must never be used here.
 # The first publish needs the repository secret NPM_TOKEN; after the package
