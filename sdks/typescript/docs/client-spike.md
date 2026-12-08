@@ -138,9 +138,13 @@ same rule, and a check that another tenant's keys are unreadable. It passes on s
 cluster, Redis and Valkey. ACL tests need Redis 7+ or Valkey 8 because the rule includes sharded
 Pub/Sub commands.
 
-The control-plane suite adds two tests: control-off writes no state/node keys, and a `valkey`
+The control-plane suite adds three tests: control-off writes no state/node keys, a `valkey`
 worker obeys pause/resume, concurrency, polling, maintenance and draining directives from a
-second control client, with heartbeats, telemetry and duplicate-directive ACKs.
+second control client (with heartbeats, telemetry and duplicate-directive ACKs), and opt-in log
+capture plus trace records are written and read back.
+
+The Relay suite adds two tests against a fake WebSocket server: HELLO/WELCOME, telemetry,
+directive ACK, LOGS/TRACE/MESSAGES responses, and reconnect after the socket closes.
 
 The Python interop suite (3 tests) passes on standalone and cluster: TypeScript publishes and
 Python consumes, Python publishes and TypeScript consumes, and Python writes a DLQ entry that

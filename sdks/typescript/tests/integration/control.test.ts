@@ -7,6 +7,7 @@ import {
   Control,
   type KeyBuilder,
   type Logger,
+  parseTraceparent,
   Settings,
   Stream,
 } from "../../src/index.js";
@@ -133,6 +134,66 @@ integration("valkey control integration", () => {
       expect(Number(await admin.exists(keys.nodes()))).toBe(0);
     } finally {
       await instance.stop({ timeoutMs: 2000 });
+    }
+  });
+
+  it("captures logs and trace records when enabled", async () => {
+    const stream = makeStream<{ n: number }>("observability");
+    let messageId: string | null = null;
+    let traceId: string | null = null;
+    let seen = false;
+    const worker = broker(
+      new Control({
+        mode: "valkey",
+        nodeId: "observability-worker",
+        heartbeatInterval: 0.5,
+        refreshInterval: 0.5,
+        captureLogs: true,
+        traceRecords: true,
+      }),
+    );
+    worker.subscribe(
+      stream,
+      (body, context) => {
+        messageId = context.message.id;
+        traceId = parseTraceparent(context.message.traceparent)?.traceId ?? null;
+        context.log.warn("handled %s", body.n);
+        seen = true;
+      },
+      { blockMs: 50, claimIdleMs: 50 },
+    );
+    await worker.start();
+    try {
+      const control = worker.control;
+      if (!control) {
+        throw new Error("worker has no control plane");
+      }
+      expect(control.capabilities()).toEqual({
+        inspect_messages: false,
+        capture_logs: true,
+        trace_records: true,
+      });
+      await worker.publish(stream, { n: 3 });
+      await waitUntil(() => seen && messageId !== null && traceId !== null);
+      if (messageId === null || traceId === null) {
+        throw new Error("handler did not expose its message");
+      }
+      cleanup.add(keys.logs(stream, messageId));
+      cleanup.add(keys.trace(traceId));
+      await waitUntil(async () => {
+        const logs = await control.logs(stream.name, messageId as string);
+        return Array.isArray(logs.records) && logs.records.length === 1;
+      });
+      await waitUntil(async () => {
+        const trace = await control.trace(traceId as string);
+        return Array.isArray(trace.records) && trace.records.length === 1;
+      });
+      const logs = await control.logs(stream.name, messageId);
+      expect((logs.records as Array<Record<string, unknown>>)[0]?.message).toBe("handled 3");
+      const trace = await control.trace(traceId);
+      expect((trace.records as Array<Record<string, unknown>>)[0]?.outcome).toBe("ok");
+    } finally {
+      await worker.stop({ timeoutMs: 5000 });
     }
   });
 

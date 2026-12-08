@@ -18,9 +18,11 @@ import {
 import type { Desired } from "./control/directives.js";
 import { AckMessage, DecodeError, NackMessage, RejectMessage } from "./exceptions.js";
 import type { Logger } from "./logger.js";
+import { captureLogger } from "./logs.js";
 import { Message } from "./message.js";
 import type { Middleware } from "./middleware.js";
 import type { Stream, StreamLike } from "./stream.js";
+import { parseTraceparent } from "./tracing.js";
 
 export const DLQ_ERROR_LIMIT = 1000;
 export const TRACE_TTL_SECONDS = 3600;
@@ -619,18 +621,32 @@ export class Subscriber<T = unknown> {
 
   private async process(client: RedisLike, message: Message<T>): Promise<void> {
     this.inFlight += 1;
+    const started = Date.now();
+    const monotonic = performance.now();
+    let result: { ok: boolean; dead: boolean } | undefined;
     try {
-      await this.handle(client, message);
+      result = await this.handle(client, message);
     } finally {
+      const work = performance.now() - monotonic;
       this.inFlight -= 1;
       this.processed += 1;
       this.bytesTotal += entrySize(message.raw);
       this.touchActivity();
+      if (this.broker.control?.settings.traceRecords === true) {
+        await this.writeTrace(client, message, started, work, result).catch((error) => {
+          this.broker.logger.debug(
+            `could not write the trace record for message ${message.id}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+      }
       await this.beat(client, message.consumer);
     }
   }
 
-  private async handle(client: RedisLike, message: Message<T>): Promise<boolean> {
+  private async handle(
+    client: RedisLike,
+    message: Message<T>,
+  ): Promise<{ ok: boolean; dead: boolean }> {
     const policy = this.ackPolicy;
     let error: unknown;
     let dead = false;
@@ -698,7 +714,53 @@ export class Subscriber<T = unknown> {
     } else {
       this.failedTotal += 1;
     }
-    return dead;
+    return {
+      ok: error === undefined && message.acked && !message.rejected,
+      dead,
+    };
+  }
+
+  private async writeTrace(
+    client: RedisLike,
+    message: Message<T>,
+    started: number,
+    workMs: number,
+    result: { ok: boolean; dead: boolean } | undefined,
+  ): Promise<void> {
+    const control = this.broker.control;
+    if (!control) {
+      return;
+    }
+    const parent = parseTraceparent(
+      typeof message.raw.traceparent === "string" ? message.raw.traceparent : null,
+    );
+    const span = parseTraceparent(message.traceparent ?? null);
+    if (parent === null || span === null) {
+      return;
+    }
+    const publishedText = message.id.split("-")[0] ?? "";
+    const published = /^\d+$/.test(publishedText) ? Number(publishedText) : started;
+    const record: Record<string, string> = {
+      trace_id: span.traceId,
+      span_id: span.spanId,
+      parent_span_id: parent.spanId,
+      stream: this.stream.name,
+      group: this.group,
+      message_id: message.id,
+      consumer: message.consumer,
+      node_id: control.nodeId,
+      delivery: String(message.deliveries),
+      published_at: String(published),
+      started_at: String(started),
+      started_us: String(started * 1000),
+      finished_at: String(started + Math.round(workMs)),
+      outcome: result?.dead === true ? "dead_letter" : result?.ok === true ? "ok" : "error",
+    };
+    const key = this.broker.keys.trace(span.traceId);
+    await client.xAdd(key, "*", record, {
+      TRIM: { strategy: "MAXLEN", strategyModifier: "~", threshold: 1000 },
+    });
+    await client.expire(key, 3600);
   }
 
   private async handlerBody(message: Message<T>): Promise<T> {
@@ -727,7 +789,7 @@ export class Subscriber<T = unknown> {
         message,
         signal: this.broker.signal,
         broker: this.broker,
-        log: this.broker.logger,
+        log: captureLogger(this.broker.logger),
       });
       if (result !== undefined && result !== null) {
         for (const target of this.publishReturnTo) {

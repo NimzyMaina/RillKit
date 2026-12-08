@@ -14,9 +14,11 @@ import type { ControlPlane } from "./control/control-plane.js";
 import { ConfigurationError, PublishError } from "./exceptions.js";
 import { HashTagKeys, type KeyBuilder, PlainKeys } from "./keys.js";
 import { createLogger, type Logger } from "./logger.js";
+import { LogCapture } from "./logs.js";
 import type { Middleware, PublishCommand } from "./middleware.js";
 import { type FromEnvOptions, Settings, type SettingsOptions } from "./settings.js";
 import { asStream, Stream, type StreamLike } from "./stream.js";
+import { TraceContext } from "./tracing.js";
 
 type Hook = () => void | Promise<void>;
 
@@ -104,7 +106,19 @@ export class Broker {
       );
     });
     this.controlSettings = options.control ?? Control.fromEnv();
-    for (const middleware of options.middlewares ?? []) {
+    const provided = options.middlewares ?? [];
+    if (this.controlSettings.enabled) {
+      if (!provided.some((middleware) => middleware instanceof TraceContext)) {
+        this.use(new TraceContext());
+      }
+      if (
+        this.controlSettings.captureLogs &&
+        !provided.some((middleware) => middleware instanceof LogCapture)
+      ) {
+        this.use(new LogCapture());
+      }
+    }
+    for (const middleware of provided) {
       this.use(middleware);
     }
   }
@@ -310,11 +324,6 @@ export class Broker {
       await subscriber.setup();
     }
     if (this.controlSettings.enabled) {
-      if (this.controlSettings.mode === "relay") {
-        throw new ConfigurationError(
-          'control mode "relay" is not available yet; use mode "valkey"',
-        );
-      }
       const { ControlPlane } = await import("./control/control-plane.js");
       this.control = new ControlPlane(this, this.controlSettings);
       await this.control.hydrate();

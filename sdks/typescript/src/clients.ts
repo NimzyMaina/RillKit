@@ -93,6 +93,12 @@ export interface RedisLike {
     ids: string[],
   ): Promise<unknown>;
   xRange(key: string, start: string, end: string, options?: { COUNT?: number }): Promise<unknown>;
+  xRevRange(
+    key: string,
+    end: string,
+    start: string,
+    options?: { COUNT?: number },
+  ): Promise<unknown>;
   xDel(key: string, id: string | string[]): Promise<unknown>;
   xLen(key: string): Promise<unknown>;
   xGroupSetId(key: string, group: string, id: string): Promise<unknown>;

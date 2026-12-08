@@ -3,12 +3,15 @@ import type { Broker } from "../broker.js";
 import {
   duplicateClient,
   isCluster,
+  parseRangeReply,
   parseStringArray,
   type RedisLike,
   toText,
 } from "../clients.js";
 import { type Control, defaultNodeId } from "../config.js";
-import type { Subscriber } from "../consumer.js";
+import { entrySize, type Subscriber } from "../consumer.js";
+import { ConfigurationError } from "../exceptions.js";
+import { LogCapture, readLogs } from "../logs.js";
 import { Stream } from "../stream.js";
 import {
   type ActionPlan,
@@ -17,6 +20,7 @@ import {
   planDirective,
   resolveDesired,
 } from "./directives.js";
+import type { Relay } from "./relay.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -69,6 +73,7 @@ export class ControlPlane {
   readonly nodeId: string;
   readonly startedAt: number;
   version = 0;
+  relay: Relay | undefined;
 
   private hashes = new Map<string, Record<string, string>>();
   private waiters: Array<() => void> = [];
@@ -89,7 +94,7 @@ export class ControlPlane {
     return this.broker.client;
   }
 
-  private get keys() {
+  get keys() {
     return this.broker.keys;
   }
 
@@ -100,6 +105,17 @@ export class ControlPlane {
     this.started = true;
     this.stopping = false;
     await this.beat();
+    if (this.settings.mode === "relay") {
+      try {
+        const { Relay } = await import("./relay.js");
+        this.relay = new Relay(this, this.settings);
+        this.relay.start();
+      } catch (error) {
+        throw new ConfigurationError(
+          `control mode "relay" needs the ws package: npm install ws (${error instanceof Error ? error.message : String(error)})`,
+        );
+      }
+    }
     this.listenerPromise = this.listen();
   }
 
@@ -109,6 +125,9 @@ export class ControlPlane {
     }
     this.stopping = true;
     this.wake();
+    if (this.relay !== undefined) {
+      await this.relay.stop(timeoutMs);
+    }
     this.listenerStop?.();
     if (this.listenerPromise !== undefined) {
       if (timeoutMs === undefined) {
@@ -401,6 +420,103 @@ export class ControlPlane {
     return report;
   }
 
+  async browse(
+    streamName: string,
+    group: string,
+    source = "stream",
+    before?: string,
+    count = 50,
+    ids?: string[],
+    after?: string,
+  ): Promise<Record<string, unknown>> {
+    const stream = new Stream(streamName, { group });
+    const key = source === "dlq" ? this.keys.dlq(stream) : this.keys.stream(stream);
+    const payloads = this.settings.inspectMessages;
+    let rows: ReturnType<typeof parseRangeReply> = [];
+    if (ids !== undefined && ids.length > 0) {
+      for (const id of ids) {
+        rows.push(...parseRangeReply(await this.client.xRange(key, id, id)));
+      }
+    } else if (after !== undefined) {
+      rows = parseRangeReply(
+        await this.client.xRange(key, `(${after}`, "+", { COUNT: count }),
+      ).reverse();
+    } else {
+      rows = parseRangeReply(
+        await this.client.xRevRange(key, before === undefined ? "+" : `(${before}`, "-", {
+          COUNT: count,
+        }),
+      );
+    }
+    const messages = rows.map((entry) => {
+      const visible = Object.fromEntries(
+        Object.entries(entry.fields).filter(([name]) => !name.startsWith("x-")),
+      );
+      const message: Record<string, unknown> = {
+        id: entry.id,
+        size: entrySize(entry.fields),
+        fields: payloads ? visible : null,
+        traceparent: payloads ? (visible.traceparent ?? null) : (entry.fields.traceparent ?? null),
+        status: null,
+        deliveries: null,
+        consumer: null,
+        idle_ms: null,
+      };
+      if (source === "dlq") {
+        message.dead_letter = {
+          original_id: payloads ? (entry.fields["x-original-id"] ?? null) : null,
+          stream: payloads ? (entry.fields["x-stream"] ?? null) : null,
+          group: payloads ? (entry.fields["x-group"] ?? null) : null,
+          deliveries: Number(entry.fields["x-deliveries"] ?? "1"),
+          error: payloads ? (entry.fields["x-error"] ?? null) : null,
+        };
+      }
+      return message;
+    });
+    return {
+      messages,
+      next_before: rows.length === count ? (rows.at(-1)?.id ?? null) : null,
+      total: Number(await this.client.xLen(key)),
+      payloads,
+      more_after: after !== undefined && rows.length === count,
+      as_of: new Date().toISOString(),
+    };
+  }
+
+  async trace(traceId: string): Promise<Record<string, unknown>> {
+    const rows = parseRangeReply(
+      await this.client.xRange(this.keys.trace(traceId), "-", "+", {
+        COUNT: 1000,
+      }),
+    );
+    const records = rows.map((entry) => {
+      const fields = entry.fields;
+      return {
+        trace_id: fields.trace_id ?? traceId,
+        span_id: fields.span_id ?? "",
+        parent_span_id: fields.parent_span_id ?? "",
+        stream: fields.stream ?? "",
+        group: fields.group ?? "",
+        message_id: fields.message_id ?? "",
+        consumer: fields.consumer ?? "",
+        node_id: fields.node_id ?? "",
+        delivery: Number(fields.delivery ?? "1"),
+        published_at: Number(fields.published_at ?? "0"),
+        started_at: Number(fields.started_at ?? "0"),
+        ...(fields.started_us === undefined ? {} : { started_us: Number(fields.started_us) }),
+        finished_at: Number(fields.finished_at ?? "0"),
+        outcome: fields.outcome ?? "error",
+      };
+    });
+    return { trace_id: traceId, records };
+  }
+
+  async logs(stream: string, msgId: string): Promise<Record<string, unknown>> {
+    return {
+      records: await readLogs(this.broker, new Stream(stream), msgId),
+    };
+  }
+
   private rate(subscriber: Subscriber<unknown>): number {
     const now = Date.now();
     const [then, before] = this.rateMarks.get(subscriber) ?? [now, subscriber.processed];
@@ -419,8 +535,8 @@ export class ControlPlane {
   capabilities(): { inspect_messages: boolean; capture_logs: boolean; trace_records: boolean } {
     return {
       inspect_messages: this.settings.inspectMessages,
-      capture_logs: false,
-      trace_records: false,
+      capture_logs: this.broker.middleware.some((middleware) => middleware instanceof LogCapture),
+      trace_records: this.settings.traceRecords,
     };
   }
 
