@@ -7,6 +7,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useData } from 'vitepress'
 import { MANIFEST_FILE, rootBaseOf, switchUrl, versionIdOf } from '../../lib/versions-shared.mjs'
+import { track } from '../analytics'
 
 interface ManifestVersion {
   id: string
@@ -38,6 +39,7 @@ const options = computed(() => {
 function onChange() {
   const id = selected.value
   if (id === current.value) return
+  track('docs_version_switch', { from: current.value, to: id })
   if (id === HISTORY) {
     window.location.assign(`${rootBase.value}versions`)
     return

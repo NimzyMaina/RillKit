@@ -56,6 +56,13 @@ jobs:
           releases=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName --jq '[.[].tagName] | join(",")')
           echo "RILLKIT_GH_RELEASES=$releases" >> "$GITHUB_ENV"
       - run: npm run docs:build:versions
+        # Optional dashboard-style analytics for the docs. Leave these repository variables unset
+        # and the build injects nothing, so forks and other deployments stay untracked.
+        env:
+          UMAMI_SCRIPT_URL: ${{ vars.UMAMI_SCRIPT_URL }}
+          UMAMI_WEBSITE_ID: ${{ vars.UMAMI_WEBSITE_ID }}
+          UMAMI_RECORDER_URL: ${{ vars.UMAMI_RECORDER_URL }}
+          UMAMI_DOMAINS: ${{ vars.UMAMI_DOMAINS }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v3
         with:

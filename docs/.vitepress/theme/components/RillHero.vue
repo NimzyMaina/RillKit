@@ -2,6 +2,7 @@
 import { withBase } from 'vitepress'
 import CopyInstall from './CopyInstall.vue'
 import RillScene from './RillScene.vue'
+import { track } from '../analytics'
 </script>
 
 <template>
@@ -16,6 +17,7 @@ import RillScene from './RillScene.vue'
       </p>
       <div class="rk-actions">
         <a class="rk-btn rk-btn--primary" :href="withBase('/guide/getting-started')">Get started</a>
+        <a class="rk-btn rk-btn--ghost" href="https://rillkit-demo.duckdns.org" target="_blank" rel="noopener" title="Admin token: rillkit-local-admin-token" @click="track('demo_open', { source: 'hero' })">Live demo</a>
         <a class="rk-btn rk-btn--ghost" href="#control-plane">See the control plane</a>
       </div>
       <CopyInstall />

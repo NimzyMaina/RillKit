@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { track } from '../analytics'
 
 const props = withDefaults(defineProps<{ command?: string }>(), { command: 'pip install rillkit' })
 const copied = ref(false)
@@ -18,6 +19,7 @@ async function copy() {
     document.execCommand('copy')
     ta.remove()
   }
+  track('docs_copy_install', { command: props.command })
   copied.value = true
   clearTimeout(timer)
   timer = setTimeout(() => (copied.value = false), 1800)
