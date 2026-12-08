@@ -30,7 +30,7 @@ export function LogList({ records }: { records: LogRecord[] }) {
     );
   }
   return (
-    <ol className="flex flex-col gap-3" aria-label="Log records">
+    <ol className="umami-block flex flex-col gap-3" aria-label="Log records">
       {records.map((r, i) => (
         <LogItem key={i} r={r} />
       ))}

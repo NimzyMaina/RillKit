@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { MessageDetail, MessageStatusBadge, PrivacyNote } from "@/components/message-detail";
 import { api, errorMessage, errorTitle } from "@/api/queries";
 import type { StreamMessage, StreamSummary } from "@/api/types";
+import { track } from "@/lib/analytics";
 import { fmtBytes, fmtInt, fmtTime, idTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -134,6 +135,7 @@ export function MessagesTab({ tenant, s }: { tenant: string; s: StreamSummary })
 
   async function loadOlder() {
     if (!nextBefore) return;
+    track("messages_load_older", { source: "stream" });
     setOlderLoading(true);
     try {
       const page = await api().listMessages(tenant, s.stream, s.group, { count: PAGE, before: nextBefore });
@@ -153,9 +155,11 @@ export function MessagesTab({ tenant, s }: { tenant: string; s: StreamSummary })
   async function search(e: FormEvent) {
     e.preventDefault();
     const id = filter.trim();
+    track("message_search", { by_id: ENTRY_ID.test(id), loaded: rows.length });
     if (!ENTRY_ID.test(id)) return; // anything else filters the rows as you type
     const shown = rows.find((m) => m.id === id);
     if (shown) {
+      track("message_open", { source: "stream", status: shown.status ?? null });
       setSelected(shown);
       return;
     }
@@ -163,6 +167,7 @@ export function MessagesTab({ tenant, s }: { tenant: string; s: StreamSummary })
     setSelected(null);
     try {
       const m = await api().getMessage(tenant, s.stream, s.group, id, "stream");
+      track("message_open", { source: "stream", status: m.status ?? null });
       setLookup(null);
       setSelected(m);
     } catch (err) {
@@ -179,7 +184,12 @@ export function MessagesTab({ tenant, s }: { tenant: string; s: StreamSummary })
   const openId = selected?.id ?? null;
   // Keep the open detail current while live polling refreshes statuses under it.
   const openMessage = selected ? rows.find((m) => m.id === selected.id) ?? selected : null;
+  const openRow = (m: StreamMessage) => {
+    track("message_open", { source: "stream", status: m.status ?? null });
+    setSelected(m);
+  };
   const closeDetail = () => {
+    track("message_close", { source: "stream" });
     setSelected(null);
     setLookup(null);
   };
@@ -210,13 +220,19 @@ export function MessagesTab({ tenant, s }: { tenant: string; s: StreamSummary })
               )
             )}
             {!live && (
-              <Button variant="ghost" size="icon-sm" aria-label="Refresh" onClick={() => void snapshot()} disabled={loading}>
+              <Button variant="ghost" size="icon-sm" aria-label="Refresh" onClick={() => {
+                track("messages_refresh");
+                void snapshot();
+              }} disabled={loading}>
                 <RefreshCwIcon className={cn(loading && "animate-spin")} />
               </Button>
             )}
           </div>
           <div className="flex items-center gap-2">
-            <Switch id="messages-live" checked={live} onCheckedChange={setLive} />
+            <Switch id="messages-live" checked={live} onCheckedChange={(v) => {
+              track("messages_live_toggle", { on: v });
+              setLive(v);
+            }} />
             <Label htmlFor="messages-live">Live</Label>
           </div>
         </CardAction>
@@ -321,11 +337,12 @@ export function MessagesTab({ tenant, s }: { tenant: string; s: StreamSummary })
                         tabIndex={0}
                         aria-expanded={expanded}
                         data-message-row
-                        onClick={() => setSelected(expanded ? null : m)}
+                        onClick={() => (expanded ? closeDetail() : openRow(m))}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
-                            setSelected(expanded ? null : m);
+                            if (expanded) closeDetail();
+                            else openRow(m);
                           }
                         }}
                       >

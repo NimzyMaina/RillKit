@@ -122,3 +122,31 @@ test("a new tenant starts empty, and sign out returns to login", async ({ page }
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("rillkit.admin_token"))).toBeNull();
 });
+
+test("analytics events fire when the tracker is present", async ({ page }) => {
+  // The server injects Umami only for deployments that opt in; stub it here to test the calls.
+  await page.addInitScript(() => {
+    const events: { name: string; data?: unknown }[] = [];
+    (window as unknown as { __umamiEvents: typeof events }).__umamiEvents = events;
+    (window as unknown as { __RILLKIT_DEMO_TOKEN__: string }).__RILLKIT_DEMO_TOKEN__ = "demo-token";
+    (window as unknown as { umami: { track: (name: string, data?: unknown) => void } }).umami = {
+      track: (name, data) => events.push({ name, data }),
+    };
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Copy demo token" }).click();
+  await page.getByLabel("Admin token").fill("dev-admin-token");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page).toHaveURL(/\/t\/acme$/);
+
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+
+  const events = await page.evaluate(() =>
+    (window as unknown as { __umamiEvents: { name: string }[] }).__umamiEvents.map((e) => e.name),
+  );
+  expect(events).toContain("demo_token_copy");
+  expect(events).toContain("login_submit");
+  expect(events).toContain("login_success");
+  expect(events).toContain("theme_toggle");
+});

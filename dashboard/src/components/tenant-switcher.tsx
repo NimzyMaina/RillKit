@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { NewTenantDialog } from "@/components/new-tenant-dialog";
 import { useTenants } from "@/api/queries";
+import { track } from "@/lib/analytics";
 import { navigate, paths } from "@/lib/router";
 
 export function TenantSwitcher({ tenant }: { tenant: string }) {
@@ -33,7 +34,10 @@ export function TenantSwitcher({ tenant }: { tenant: string }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-72">
           <DropdownMenuLabel>Tenants</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={tenant} onValueChange={(id) => navigate(paths.overview(id))}>
+          <DropdownMenuRadioGroup value={tenant} onValueChange={(id) => {
+            track("tenant_switch", { to: id });
+            navigate(paths.overview(id));
+          }}>
             {tenants?.map((t) => (
               <DropdownMenuRadioItem key={t.id} value={t.id} className="py-2">
                 <div className="flex min-w-0 flex-1 flex-col">
@@ -50,7 +54,10 @@ export function TenantSwitcher({ tenant }: { tenant: string }) {
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuItem onSelect={() => setCreating(true)}>
+            <DropdownMenuItem onSelect={() => {
+              track("tenant_create_open");
+              setCreating(true);
+            }}>
               <PlusIcon />
               New tenant
             </DropdownMenuItem>

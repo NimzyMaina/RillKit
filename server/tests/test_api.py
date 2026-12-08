@@ -162,6 +162,57 @@ def test_the_dashboard_never_serves_html_for_a_missing_asset(tmp_path):
     assert "text/html" not in stale.headers["content-type"]
 
 
+def test_the_dashboard_injects_umami_only_when_configured(tmp_path):
+    (tmp_path / "index.html").write_text(
+        "<!doctype html><html><head><title>app</title></head><body>app</body></html>"
+    )
+    base = {"database_url": "postgresql://x/y", "admin_token": "t" * 16,
+            "static_dir": str(tmp_path)}
+
+    # The default: the same image serves the dashboard untouched.
+    off = TestClient(create_app(ServerSettings(**base)))
+    body = off.get("/t/demo").text
+    assert "umami" not in body and "script.js" not in body
+
+    on = TestClient(create_app(ServerSettings(
+        **base,
+        umami_script_url="http://umami.example/script.js",
+        umami_website_id="934b2249-d330-43f3-b751-97acde4590b0",
+        umami_recorder_url="http://umami.example/recorder.js",
+        umami_domains="demo.example.com",
+    )))
+    response = on.get("/t/demo")
+    body = response.text
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+    assert 'src="http://umami.example/script.js"' in body
+    assert 'src="http://umami.example/recorder.js"' in body
+    assert 'data-website-id="934b2249-d330-43f3-b751-97acde4590b0"' in body
+    assert 'data-domains="demo.example.com"' in body
+    assert 'data-performance="true"' in body
+    assert 'data-errors="true"' in body
+
+
+def test_the_dashboard_exposes_a_demo_token_only_when_configured(tmp_path):
+    (tmp_path / "index.html").write_text(
+        "<!doctype html><html><head><title>app</title></head><body>app</body></html>"
+    )
+    base = {"database_url": "postgresql://x/y", "admin_token": "t" * 16,
+            "static_dir": str(tmp_path)}
+
+    off = TestClient(create_app(ServerSettings(**base)))
+    assert "__RILLKIT_DEMO_TOKEN__" not in off.get("/t/demo").text
+
+    on = TestClient(create_app(ServerSettings(**base, demo_token="demo-token-123")))
+    body = on.get("/t/demo").text
+    assert 'window.__RILLKIT_DEMO_TOKEN__ = "demo-token-123";' in body
+
+    escaped = TestClient(create_app(ServerSettings(**base, demo_token="</script><x>")))
+    body = escaped.get("/t/demo").text
+    assert "</script><x>" not in body
+    assert "\\u003c/script\\u003e\\u003cx\\u003e" in body
+
+
 def test_creating_a_stream_without_workers_records_it(api, tenant):
     created = api.post(f"/api/tenants/{tenant}/streams",
                        json={"stream": "orders:eu", "group": "billing", "start": "0"})

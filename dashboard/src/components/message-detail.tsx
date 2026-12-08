@@ -8,6 +8,7 @@ import { LogList } from "@/components/log-list";
 import { TraceView } from "@/components/trace-view";
 import { errorMessage, errorTitle, useMessageLogs } from "@/api/queries";
 import type { MessageStatus, StreamMessage } from "@/api/types";
+import { track } from "@/lib/analytics";
 import { fmtBytes, fmtDateTime, idTime, prettyData } from "@/lib/format";
 
 export function MessageStatusBadge({ m }: { m: Pick<StreamMessage, "status" | "deliveries"> }) {
@@ -56,7 +57,7 @@ export function Payload({ m }: { m: StreamMessage }) {
   return (
     <div className="flex flex-col gap-3">
       {pretty ? (
-        <pre className="max-h-80 overflow-auto rounded-2xl bg-muted p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
+        <pre className="umami-block max-h-80 overflow-auto rounded-2xl bg-muted p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
           {pretty.text}
         </pre>
       ) : (
@@ -177,7 +178,7 @@ export function MessageDetail({
           {dead && (
             <Section title="Why it failed">
               {dead.error !== null ? (
-                <p className="rounded-2xl bg-state-draining-fill/60 px-4 py-3 font-mono text-[0.8rem] break-words text-foreground">
+                <p className="umami-block rounded-2xl bg-state-draining-fill/60 px-4 py-3 font-mono text-[0.8rem] break-words text-foreground">
                   {dead.error}
                 </p>
               ) : (
@@ -215,7 +216,11 @@ export function MessageDetail({
                       variant="outline"
                       data-action="view-trace"
                       aria-expanded={showTrace}
-                      onClick={() => setShowTrace((v) => !v)}
+                      onClick={() => {
+                        const next = !showTrace;
+                        track("trace_toggle", { on: next, source: dead ? "dlq" : "stream" });
+                        setShowTrace(next);
+                      }}
                     >
                       {showTrace ? "Hide trace" : "View trace"}
                     </Button>

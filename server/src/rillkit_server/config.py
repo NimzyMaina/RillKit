@@ -15,6 +15,10 @@ def _replica_id() -> str:
     return f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(2)}"
 
 
+def _optional(value: str | None) -> str | None:
+    return value.strip() if value and value.strip() else None
+
+
 @dataclass
 class ServerSettings:
     """
@@ -26,6 +30,13 @@ class ServerSettings:
     - ``static_dir``: the built dashboard to serve at ``/`` (RILLKIT_SERVER_STATIC_DIR).
     - ``bootstrap_tenant`` / ``bootstrap_api_key``: create this tenant and API key at startup
       if missing. For local demos only (RILLKIT_SERVER_BOOTSTRAP_TENANT, ..._API_KEY).
+    - ``umami_*``: optional dashboard analytics. When ``umami_script_url`` and
+      ``umami_website_id`` are set, the server injects the Umami tracker into the dashboard's
+      ``index.html``; otherwise the dashboard is served untouched. ``umami_recorder_url`` adds the
+      replay recorder, and ``umami_domains`` adds a host allowlist as a second gate
+      (RILLKIT_SERVER_UMAMI_SCRIPT_URL, ..._WEBSITE_ID, ..._RECORDER_URL, ..._DOMAINS).
+    - ``demo_token``: expose this token on the dashboard's login page with a copy button, for
+      public demos only (RILLKIT_SERVER_DEMO_TOKEN). Never set it for a real deployment.
     """
 
     database_url: str
@@ -39,6 +50,11 @@ class ServerSettings:
     directive_timeout_sec: float = 15.0
     bootstrap_tenant: str | None = None
     bootstrap_api_key: str | None = None
+    umami_script_url: str | None = None
+    umami_website_id: str | None = None
+    umami_recorder_url: str | None = None
+    umami_domains: str | None = None
+    demo_token: str | None = None
 
     def __post_init__(self) -> None:
         if not self.database_url:
@@ -47,6 +63,20 @@ class ServerSettings:
             raise SettingsError("RILLKIT_SERVER_ADMIN_TOKEN is required, at least 16 characters")
         if (self.bootstrap_tenant is None) != (self.bootstrap_api_key is None):
             raise SettingsError("set both RILLKIT_SERVER_BOOTSTRAP_TENANT and _API_KEY, or neither")
+        self.umami_script_url = _optional(self.umami_script_url)
+        self.umami_website_id = _optional(self.umami_website_id)
+        self.umami_recorder_url = _optional(self.umami_recorder_url)
+        self.umami_domains = _optional(self.umami_domains)
+        self.demo_token = _optional(self.demo_token)
+        if (self.umami_script_url is None) != (self.umami_website_id is None):
+            raise SettingsError(
+                "set both RILLKIT_SERVER_UMAMI_SCRIPT_URL and _WEBSITE_ID, or neither"
+            )
+        if self.umami_recorder_url is not None and self.umami_script_url is None:
+            raise SettingsError(
+                "RILLKIT_SERVER_UMAMI_RECORDER_URL needs RILLKIT_SERVER_UMAMI_SCRIPT_URL and "
+                "_WEBSITE_ID"
+            )
 
     @classmethod
     def from_env(cls, **overrides: Any) -> "ServerSettings":
@@ -66,6 +96,11 @@ class ServerSettings:
             "node_ttl_sec": number("NODE_TTL_SEC", 30.0),
             "bootstrap_tenant": env.get("RILLKIT_SERVER_BOOTSTRAP_TENANT") or None,
             "bootstrap_api_key": env.get("RILLKIT_SERVER_BOOTSTRAP_API_KEY") or None,
+            "umami_script_url": _optional(env.get("RILLKIT_SERVER_UMAMI_SCRIPT_URL")),
+            "umami_website_id": _optional(env.get("RILLKIT_SERVER_UMAMI_WEBSITE_ID")),
+            "umami_recorder_url": _optional(env.get("RILLKIT_SERVER_UMAMI_RECORDER_URL")),
+            "umami_domains": _optional(env.get("RILLKIT_SERVER_UMAMI_DOMAINS")),
+            "demo_token": _optional(env.get("RILLKIT_SERVER_DEMO_TOKEN")),
         }
         if env.get("RILLKIT_SERVER_REPLICA_ID"):
             values["replica_id"] = env["RILLKIT_SERVER_REPLICA_ID"]
