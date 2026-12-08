@@ -18,6 +18,7 @@ import RillStart from './components/RillStart.vue'
 import RillControl from './components/RillControl.vue'
 import RillDivider from './components/RillDivider.vue'
 import VersionSwitcher from './components/VersionSwitcher.vue'
+import LanguageTabs from './components/LanguageTabs.vue'
 import { track } from './analytics'
 
 // VitePress renders a copy button in every code block; track the copy without patching the theme.
@@ -37,6 +38,7 @@ export default {
   // version picker: in the top bar on wide screens, in the mobile menu otherwise
   Layout: () =>
     h(DefaultTheme.Layout, null, {
+      'doc-before': () => h(LanguageTabs),
       'nav-bar-content-after': () => h(VersionSwitcher),
       'nav-screen-content-after': () => h(VersionSwitcher, { screen: true }),
     }),

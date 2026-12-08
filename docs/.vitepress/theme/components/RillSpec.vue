@@ -3,9 +3,9 @@ import { withBase } from 'vitepress'
 
 const failure = [
   { tone: 'brand', t: 'Consumer groups', d: 'The group is created for you and every worker gets its own consumer name. Entries left with a crashed worker are claimed back once they have sat idle long enough.' },
-  { tone: 'amber', t: 'Retries with backoff', d: 'A failing message comes back after an exponential backoff, up to max_retries. The default is 3, so a handler runs at most four times for one message.' },
+  { tone: 'amber', t: 'Retries with backoff', d: 'A failing message comes back after an exponential backoff, up to the configured retry limit. The default is 3, so a handler runs at most four times for one message.' },
   { tone: 'amber', t: 'nack or reject', d: 'msg.nack() asks for another attempt. msg.reject("reason") says this one can never work and skips the remaining retries.' },
-  { tone: 'coral', t: 'Dead-letter stream', d: 'Entries that run out of retries, or are rejected, move to <stream>-dlq with the error, original id, group and delivery count. broker.replay_dlq() puts them back.' },
+  { tone: 'coral', t: 'Dead-letter stream', d: 'Entries that run out of retries, or are rejected, move to <stream>-dlq with the error, original id, group and delivery count. The replay methods put them back.' },
 ]
 
 const policies = [
@@ -19,10 +19,10 @@ const cls = (v: string) => (v === 'ack' ? 'is-ok' : v === 'retry' ? 'is-retry' :
 
 const around = [
   { t: 'Middleware', d: 'Hooks for receiving, handling, publishing and cleanup. Idempotent ships in the box and skips duplicate deliveries.' },
-  { t: 'Startup and shutdown hooks', d: 'on_startup, after_startup, on_shutdown and after_shutdown, as plain decorators on the broker.' },
-  { t: 'Dicts or Pydantic', d: 'Handlers get the decoded JSON as a dict. Annotate the parameter with a Pydantic model and it is validated before your code runs. Pydantic is optional.' },
+  { t: 'Startup and shutdown hooks', d: 'Plain callbacks around startup, ready and shutdown, on the broker.' },
+  { t: 'Decoded or validated', d: 'Handlers get the decoded JSON. Add an optional schema validator and it runs before your code. Pydantic and Standard Schema are supported.' },
   { t: 'Graceful shutdown, heartbeat', d: 'SIGINT and SIGTERM let in-flight messages finish. Each consumer refreshes a heartbeat key, and active_workers() reads them.' },
-  { t: 'Redis or Valkey, one server or a cluster', d: 'Through redis-py or valkey-py. On a cluster the stream, its DLQ and its heartbeats share one hash slot, so moving a message to the DLQ stays a single transaction.' },
+  { t: 'Redis or Valkey, one server or a cluster', d: 'Through your language’s Redis client. On a cluster the stream, its DLQ and its heartbeats share one hash slot, so moving a message to the DLQ stays a single transaction.' },
   { t: 'Plain wire format', d: 'One JSON string in the data field of an ordinary stream entry. Anything that can XADD can publish, and anything that can XREADGROUP can read.' },
 ]
 </script>
@@ -41,7 +41,7 @@ const around = [
       <div class="rk-policies">
         <div class="rk-policies__intro">
           <h3 class="rk-h3">Ack policies</h3>
-          <p>Choose when a message counts as done. Set it per handler with <code>ack_policy=</code>.
+          <p>Choose when a message counts as done. Set it per handler.
             <a :href="withBase('/guide/ack-policies')">Details</a></p>
         </div>
         <table>

@@ -1,0 +1,173 @@
+name: TypeScript SDK
+
+# The TypeScript SDK in sdks/typescript, plus the shared spec it is tested against.
+# The changes job mirrors python.yml so required checks are posted for every pull request.
+# Job names are prefixed so they cannot collide with the Python SDK's `lint` check.
+on:
+  push:
+    branches: [main]
+    # A tag push must still test the exact commit that npm will publish.
+    tags: ["node-v*"]
+    paths:
+      - "sdks/typescript/**"
+      - "sdks/python/**"
+      - "spec/**"
+      - "scripts/test-cluster.sh"
+      - ".github/workflows/typescript.yml"
+  pull_request:
+
+defaults:
+  run:
+    working-directory: sdks/typescript
+
+jobs:
+  typescript-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      sdk: ${{ steps.filter.outputs.sdk }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: filter
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "sdk=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git -C "$GITHUB_WORKSPACE" fetch origin "${{ github.base_ref }}" --no-tags \
+            && git -C "$GITHUB_WORKSPACE" diff --quiet "origin/${{ github.base_ref }}...HEAD" -- \
+              sdks/typescript sdks/python spec scripts/test-cluster.sh .github/workflows/typescript.yml; then
+            echo "sdk=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "sdk=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  typescript-lint:
+    name: TypeScript lint
+    needs: typescript-changes
+    if: needs.typescript-changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run check:package
+
+  typescript-conformance:
+    name: TypeScript conformance (Node ${{ matrix.node }})
+    needs: typescript-changes
+    if: needs.typescript-changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24", "26"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - run: npm ci
+      - run: npm run test:unit
+      - run: npm run test:conformance
+
+  typescript-standalone:
+    name: TypeScript standalone (${{ matrix.backend }})
+    needs: typescript-changes
+    if: needs.typescript-changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: redis
+            image: redis:7
+          - backend: valkey
+            image: valkey/valkey:8
+    services:
+      server:
+        image: ${{ matrix.image }}
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "${{ matrix.backend }}-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    env:
+      REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - run: npm ci
+      - run: npm run test:integration
+
+  typescript-cluster:
+    name: TypeScript cluster (${{ matrix.backend }})
+    needs: typescript-changes
+    if: needs.typescript-changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [redis, valkey]
+    env:
+      RILLKIT_TEST_MODE: cluster
+      RILLKIT_TEST_CLUSTER_NODES: 127.0.0.1:7101
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - run: ../../scripts/test-cluster.sh ${{ matrix.backend }} 7101
+      - run: npm ci
+      - run: npm run test:integration
+      - if: always()
+        run: ../../scripts/test-cluster.sh stop ${{ matrix.backend }}
+
+  typescript-interop:
+    name: TypeScript interop (Python)
+    needs: typescript-changes
+    if: needs.typescript-changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    env:
+      RILLKIT_INTEROP: "1"
+      REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - uses: astral-sh/setup-uv@v7
+        with:
+          working-directory: sdks/python
+          python-version: "3.13"
+          save-cache: false
+      - run: npm ci
+      - run: uv sync --group dev
+        working-directory: sdks/python
+      - run: npm run test:interop

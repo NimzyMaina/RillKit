@@ -2,8 +2,8 @@
 layout: page
 pageClass: rill-landing
 title: RillKit
-titleTemplate: Redis and Valkey streams for Python
-description: Publish and consume Redis and Valkey streams in Python, on one server or a cluster, with consumer groups, retries, a dead-letter queue, ack policies and middleware, plus an optional control plane and dashboard to steer every worker and trace each message across streams.
+titleTemplate: Redis and Valkey streams for Python and TypeScript
+description: Publish and consume Redis and Valkey streams in Python and TypeScript, on one server or a cluster, with consumer groups, retries, a dead-letter queue, ack policies and middleware, plus an optional control plane and dashboard to steer every worker and trace each message across streams.
 ---
 
 <RillHero />
@@ -17,6 +17,22 @@ from rillkit import Broker
 broker = Broker.from_env()  # reads RILLKIT_URL
 
 broker.publish("orders", {"id": 1, "total": 42.5})
+```
+
+</template>
+<template #publish-ts>
+
+```ts [publish.ts]
+import { Broker } from "rillkit";
+
+const broker = Broker.fromEnv();
+
+await broker.start();
+try {
+  await broker.publish("orders", { id: 1, total: 42.5 });
+} finally {
+  await broker.stop();
+}
 ```
 
 </template>
@@ -40,6 +56,32 @@ def handle(order: dict, msg: Message):
         msg.nack()  # try again after a backoff
 
 broker.run()
+```
+
+</template>
+<template #consume-ts>
+
+```ts [worker.ts]
+import { AckPolicy, Broker, Stream } from "rillkit";
+
+type Order = { id: number; total: number };
+
+const broker = Broker.fromEnv();
+const orders = new Stream<Order>("orders", { group: "workers" });
+
+broker.subscribe(
+  orders,
+  async (order, { message }) => {
+    if (order.total <= 0) {
+      message.reject("bad total");
+      return;
+    }
+    if (!(await charge(order))) message.nack();
+  },
+  { ackPolicy: AckPolicy.NACK_ON_ERROR, maxRetries: 3 },
+);
+
+await broker.run();
 ```
 
 </template>
@@ -75,6 +117,34 @@ while True:
 ```
 
 </template>
+<template #before-ts>
+
+```ts [consumer_raw.ts]
+import { createClient } from "redis";
+
+const r = createClient({ url: "redis://localhost:6379/0" });
+await r.connect();
+await r.xGroupCreate("orders", "workers", "0", { MKSTREAM: true });
+
+while (true) {
+  const streams = await r.xReadGroup("workers", "web1", [{ key: "orders", id: ">" }], {
+    COUNT: 10,
+    BLOCK: 5000,
+  });
+  for (const stream of streams ?? []) {
+    for (const entry of stream.messages) {
+      try {
+        await charge(JSON.parse(entry.message.data));
+        await r.xAck("orders", "workers", entry.id);
+      } catch (error) {
+        console.error("failed", error); // and then?
+      }
+    }
+  }
+}
+```
+
+</template>
 <template #after>
 
 ```python [worker.py]
@@ -87,6 +157,22 @@ def handle(order: dict):
     charge(order)
 
 broker.run()
+```
+
+</template>
+<template #after-ts>
+
+```ts [worker.ts]
+import { Broker, Stream } from "rillkit";
+
+const broker = Broker.fromEnv();
+
+broker.subscribe(
+  new Stream("orders", { group: "workers" }),
+  async (order) => charge(order),
+);
+
+await broker.run();
 ```
 
 </template>
