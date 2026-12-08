@@ -2,9 +2,12 @@ name: TypeScript SDK
 
 # The TypeScript SDK in sdks/typescript, plus the shared spec it is tested against.
 # The changes job mirrors python.yml so required checks are posted for every pull request.
+# Job names are prefixed so they cannot collide with the Python SDK's `lint` check.
 on:
   push:
     branches: [main]
+    # A tag push must still test the exact commit that npm will publish.
+    tags: ["node-v*"]
     paths:
       - "sdks/typescript/**"
       - "spec/**"
@@ -17,7 +20,7 @@ defaults:
     working-directory: sdks/typescript
 
 jobs:
-  changes:
+  typescript-changes:
     runs-on: ubuntu-latest
     outputs:
       sdk: ${{ steps.filter.outputs.sdk }}
@@ -39,13 +42,14 @@ jobs:
             echo "sdk=true" >> "$GITHUB_OUTPUT"
           fi
 
-  lint:
-    needs: changes
-    if: needs.changes.outputs.sdk == 'true'
+  typescript-lint:
+    name: TypeScript lint
+    needs: typescript-changes
+    if: needs.typescript-changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "24"
           cache: npm
@@ -55,15 +59,20 @@ jobs:
       - run: npm run lint
       - run: npm run build
 
-  conformance:
-    needs: changes
-    if: needs.changes.outputs.sdk == 'true'
+  typescript-conformance:
+    name: TypeScript conformance (Node ${{ matrix.node }})
+    needs: typescript-changes
+    if: needs.typescript-changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24", "26"]
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "24"
+          node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: sdks/typescript/package-lock.json
       - run: npm ci
