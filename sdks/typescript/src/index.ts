@@ -8,7 +8,7 @@ export {
   type StopOptions,
 } from "./broker.js";
 export type { RedisLike } from "./clients.js";
-export { type Codec, JsonCodec } from "./codec.js";
+export { type Codec, JsonCodec, type Schema } from "./codec.js";
 export {
   type Handler,
   type HandlerContext,
@@ -57,7 +57,7 @@ export {
 } from "./keys.js";
 export { createLogger, type Logger } from "./logger.js";
 export { Message } from "./message.js";
-export type { Middleware, PublishCommand } from "./middleware.js";
+export { Idempotent, type Middleware, type PublishCommand } from "./middleware.js";
 export {
   BACKENDS,
   type Backend,
@@ -69,11 +69,17 @@ export {
 } from "./settings.js";
 export { asStream, Stream, type StreamLike, type StreamOptions } from "./stream.js";
 export {
+  childSpan,
+  currentSpan,
+  currentTraceparent,
   formatTraceparent,
+  newSpan,
   newSpanId,
   newTraceId,
   parseTraceparent,
   type SpanContext,
   TRACEPARENT_FIELD,
+  TraceContext,
+  withTraceparent,
 } from "./tracing.js";
 export { version } from "./version.js";

@@ -125,11 +125,12 @@ connection per node per duplicate.
 
 ## Integration coverage
 
-The Phase 1 data-plane suite (18 tests) passes on Redis 6.2.24, Redis 7.4.12, Valkey 8
+The Phase 1/3 data-plane suite (22 tests) passes on Redis 6.2.24, Redis 7.4.12, Valkey 8
 (7.2.4), a Redis 7.4 cluster and a Valkey cluster. It covers publish, consume, retries, every ack
 policy, rejects, explicit nack, the DLQ, replay with replacement data, `MAXLEN`, lanes and
-`activeWorkers`, idle timeout, `NOGROUP` recovery, `Broker.run` shutdown and a trimmed pending
-entry (the Redis 6.2 `[null]` path).
+`activeWorkers`, idle timeout (including the block clamp and in-flight guard), `NOGROUP`
+recovery, `Broker.run` shutdown, a trimmed pending entry (the Redis 6.2 `[null]` path),
+`Idempotent`, trace propagation and optional Standard Schema validation.
 
 The tenant ACL suite adds two tests: a full worker as the documented tenant user (including
 heartbeats, retries, DLQ, `activeWorkers` and replay) and a check that another tenant's keys are

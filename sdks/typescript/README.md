@@ -4,9 +4,10 @@ Publish and consume Redis and Valkey streams with consumer groups, retries, a de
 ack policies and middleware. This package follows the shared [RillKit specification](../../spec)
 so workers in different languages can share streams, groups, DLQs and a control plane.
 
-> **Status: Phase 1 core data plane.** Publish, consumer groups, ack policies, retries, DLQ,
-> replay, heartbeats and lifecycle are implemented against the shared spec. The control plane
-> and Relay are next. The package is not published yet and the API may change before `0.1.0`.
+> **Status: Phase 3 data plane, middleware and tracing.** Publish, consumer groups, ack
+> policies, retries, DLQ, replay, heartbeats, lifecycle, middleware, W3C trace propagation and
+> optional Standard Schema body validation are implemented. The control plane and Relay are
+> next. The package is not published yet and the API may change before `0.1.0`.
 
 ## Requirements
 

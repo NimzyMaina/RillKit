@@ -5,12 +5,17 @@ import { parsePendingReply, parseRangeReply, type RedisLike } from "../../src/cl
 import {
   AckPolicy,
   Broker,
+  currentTraceparent,
+  Idempotent,
   type KeyBuilder,
   type Logger,
   Message,
+  parseTraceparent,
   RejectMessage,
+  type Schema,
   Settings,
   Stream,
+  TraceContext,
 } from "../../src/index.js";
 
 const REDIS_URL = process.env.REDIS_URL;
@@ -427,7 +432,8 @@ integration("data plane integration", () => {
       () => {
         seen += 1;
       },
-      { idleTimeout: 0.3, blockMs: 50, claimIdleMs: 50 },
+      // blockMs is deliberately longer than idleTimeout: the read must be clamped.
+      { idleTimeout: 0.3, blockMs: 5000, claimIdleMs: 50 },
     );
     await instance.start();
     try {
@@ -536,6 +542,147 @@ integration("data plane integration", () => {
     controller.abort();
     await withTimeout(running, 3000);
     expect(instance.signal.aborted).toBe(true);
+  });
+
+  it("does not idle-stop while a handler is in flight", async () => {
+    const stream = makeStream("idle-in-flight");
+    let started = false;
+    let finished = false;
+    const instance = broker();
+    const subscriber = instance.subscribe(
+      stream,
+      async () => {
+        started = true;
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        finished = true;
+      },
+      { idleTimeout: 0.2, blockMs: 50, claimIdleMs: 50 },
+    );
+    await instance.start();
+    try {
+      await instance.publish(stream, {});
+      await waitUntil(() => started);
+      await settle(300);
+      expect(finished).toBe(false);
+      await waitUntil(() => finished);
+      await withTimeout(subscriber.wait(), 3000);
+      expect(subscriber.isAlive()).toBe(false);
+    } finally {
+      await instance.stop({ timeoutMs: 2000 });
+    }
+  });
+
+  it("Idempotent acknowledges a duplicate key without running the handler again", async () => {
+    const stream = makeStream<{ rid: string }>("idempotent");
+    const handled: string[] = [];
+    const marker = keys.idempotency(stream, "a");
+    cleanup.add(marker);
+    const instance = new Broker({
+      settings,
+      logger,
+      middlewares: [new Idempotent((message) => (message.body as { rid: string }).rid)],
+    });
+    instance.subscribe(
+      stream,
+      (body) => {
+        handled.push(body.rid);
+      },
+      { blockMs: 50, claimIdleMs: 50 },
+    );
+    await instance.start();
+    try {
+      await instance.publish(stream, { rid: "a" });
+      await instance.publish(stream, { rid: "a" });
+      await waitUntil(() => handled.length === 1);
+      await settle(150);
+      expect(handled).toEqual(["a"]);
+      expect(Number(await admin.exists(marker))).toBe(1);
+    } finally {
+      await instance.stop({ timeoutMs: 2000 });
+    }
+  });
+
+  it("propagates a trace from the published entry through a handler publish", async () => {
+    const input = makeStream("trace-in");
+    const output = makeStream("trace-out");
+    let handlerTrace: string | null = null;
+    const instance = new Broker({
+      settings,
+      logger,
+      middlewares: [new TraceContext()],
+    });
+    instance.subscribe(
+      input,
+      async (_body, context) => {
+        handlerTrace = currentTraceparent();
+        await context.broker.publish(output, { ok: true });
+      },
+      { blockMs: 50, claimIdleMs: 50 },
+    );
+    await instance.start();
+    try {
+      await instance.publish(input, { n: 1 });
+      await waitUntil(() => handlerTrace !== null);
+      await waitUntil(async () => Number(await admin.xLen(keys.stream(output))) === 1);
+      const inputEntry = parseRangeReply(await admin.xRange(keys.stream(input), "-", "+"))[0];
+      const outputEntry = parseRangeReply(await admin.xRange(keys.stream(output), "-", "+"))[0];
+      const inputSpan = parseTraceparent(inputEntry?.fields.traceparent);
+      const outputSpan = parseTraceparent(outputEntry?.fields.traceparent);
+      if (handlerTrace === null) {
+        throw new Error("handler did not run inside a trace");
+      }
+      const handlerSpan = parseTraceparent(handlerTrace);
+      expect(inputSpan).not.toBeNull();
+      expect(outputSpan).not.toBeNull();
+      expect(handlerSpan).not.toBeNull();
+      expect(handlerSpan?.traceId).toBe(inputSpan?.traceId);
+      expect(handlerSpan?.spanId).not.toBe(inputSpan?.spanId);
+      expect(outputSpan?.traceId).toBe(inputSpan?.traceId);
+      expect(outputSpan?.spanId).not.toBe(handlerSpan?.spanId);
+    } finally {
+      await instance.stop({ timeoutMs: 2000 });
+    }
+  });
+
+  it("validates a body with an optional Standard Schema", async () => {
+    const schema: Schema<{ id: number }> = {
+      "~standard": {
+        validate: (value) => {
+          if (
+            typeof value === "object" &&
+            value !== null &&
+            "id" in value &&
+            typeof (value as { id: unknown }).id === "number"
+          ) {
+            return { value: value as { id: number } };
+          }
+          return { issues: [{ message: "id is required" }] };
+        },
+      },
+    };
+    const stream = new Stream<{ id: number }>("schema", { group: "g", schema });
+    const seen: number[] = [];
+    const instance = broker();
+    instance.subscribe(
+      stream,
+      (body) => {
+        seen.push(body.id);
+      },
+      { blockMs: 50, claimIdleMs: 50 },
+    );
+    await instance.start();
+    try {
+      await instance.publish(stream, {} as { id: number });
+      await waitUntil(async () => Number(await admin.xLen(keys.dlq(stream))) === 1);
+      expect(seen).toEqual([]);
+      const invalid = parseRangeReply(await admin.xRange(keys.dlq(stream), "-", "+"));
+      expect(invalid[0]?.fields["x-error"]).toContain("body failed validation");
+      await instance.publish(stream, { id: 1 });
+      await waitUntil(() => seen.length === 1);
+      expect(seen).toEqual([1]);
+    } finally {
+      await instance.stop({ timeoutMs: 2000 });
+    }
   });
 
   it("exposes Message in the handler context", async () => {

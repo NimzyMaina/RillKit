@@ -1,4 +1,4 @@
-import { type Codec, JsonCodec } from "./codec.js";
+import { type Codec, JsonCodec, type Schema } from "./codec.js";
 
 /** A logical stream name plus the settings both producers and consumers should agree on. */
 export interface StreamOptions<T = unknown> {
@@ -10,6 +10,8 @@ export interface StreamOptions<T = unknown> {
   maxlen?: number;
   /** Defaults to `JsonCodec`. */
   codec?: Codec<T>;
+  /** Optional Standard Schema validator applied to the decoded body before the handler. */
+  schema?: Schema<T>;
 }
 
 export class Stream<T = unknown> {
@@ -18,6 +20,7 @@ export class Stream<T = unknown> {
   readonly dlq: string | undefined;
   readonly maxlen: number | undefined;
   readonly codec: Codec<T>;
+  readonly schema: Schema<T> | undefined;
 
   constructor(name: string, options: StreamOptions<T> = {}) {
     this.name = name;
@@ -25,6 +28,7 @@ export class Stream<T = unknown> {
     this.dlq = options.dlq;
     this.maxlen = options.maxlen;
     this.codec = options.codec ?? new JsonCodec<T>();
+    this.schema = options.schema;
   }
 
   get dlqName(): string {

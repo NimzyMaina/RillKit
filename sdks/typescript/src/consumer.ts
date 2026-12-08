@@ -659,9 +659,29 @@ export class Subscriber<T = unknown> {
     return dead;
   }
 
+  private async handlerBody(message: Message<T>): Promise<T> {
+    const value = message.body;
+    const schema = this.stream.schema;
+    if (schema === undefined) {
+      return value;
+    }
+    let result: Awaited<ReturnType<(typeof schema)["~standard"]["validate"]>>;
+    try {
+      result = await schema["~standard"].validate(value);
+    } catch (error) {
+      throw new DecodeError("body failed validation", { cause: error });
+    }
+    if ("value" in result) {
+      return result.value;
+    }
+    const detail = result.issues.map((issue) => issue.message ?? "invalid").join("; ");
+    throw new DecodeError(`body failed validation: ${detail || "invalid"}`);
+  }
+
   private async callChain(message: Message<T>): Promise<void> {
     let call = async (): Promise<void> => {
-      const result = await this.handler(message.body, {
+      const body = await this.handlerBody(message);
+      const result = await this.handler(body, {
         message,
         signal: this.broker.signal,
         broker: this.broker,

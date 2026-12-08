@@ -1,4 +1,5 @@
 import type { Broker } from "./broker.js";
+import { AckMessage } from "./exceptions.js";
 import type { Message } from "./message.js";
 import type { Stream } from "./stream.js";
 
@@ -30,4 +31,42 @@ export interface Middleware {
 
   /** Always called last. `error` is the handler error, if any. */
   afterProcessed?(msg: Message, error: unknown): void | Promise<void>;
+}
+
+/**
+ * Skip messages whose idempotency key was already processed successfully.
+ *
+ * Streams deliver at least once, so a crash after the handler finished but before the ack
+ * means a redelivery. The marker is stored with `ttl` seconds once the handler returns.
+ */
+export class Idempotent implements Middleware {
+  broker?: Broker;
+
+  constructor(
+    private readonly key: (msg: Message) => string,
+    private readonly ttl = 7 * 24 * 3600,
+    private readonly prefix?: string,
+  ) {}
+
+  private redisKey(message: Message): string {
+    if (!this.broker) {
+      throw new Error("Idempotent middleware is not attached to a broker");
+    }
+    if (this.prefix !== undefined) {
+      return `${this.prefix}${message.stream.name}:${this.key(message)}`;
+    }
+    return this.broker.keys.idempotency(message.stream, this.key(message));
+  }
+
+  async consumeScope(next: () => Promise<void>, message: Message): Promise<void> {
+    if (!this.broker) {
+      throw new Error("Idempotent middleware is not attached to a broker");
+    }
+    const key = this.redisKey(message);
+    if (Number(await this.broker.client.exists(key)) > 0) {
+      throw new AckMessage("already processed");
+    }
+    await next();
+    await this.broker.client.set(key, message.id, { EX: this.ttl });
+  }
 }

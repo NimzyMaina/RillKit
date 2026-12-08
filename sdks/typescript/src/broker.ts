@@ -136,6 +136,7 @@ export class Broker {
           ...(resolved.dlq !== undefined ? { dlq: resolved.dlq } : {}),
           ...(resolved.maxlen !== undefined ? { maxlen: resolved.maxlen } : {}),
           codec: resolved.codec,
+          ...(resolved.schema !== undefined ? { schema: resolved.schema } : {}),
         })
       : resolved;
     for (const middleware of options.middlewares ?? []) {

@@ -6,6 +6,24 @@ export interface Codec<T> {
   decode(raw: string): T;
 }
 
+/**
+ * A synchronous or asynchronous validator compatible with Standard Schema v1 (Zod, Valibot,
+ * ArkType and others). The core does not depend on any of them.
+ */
+export interface Schema<T> {
+  readonly "~standard": {
+    readonly validate: (
+      value: unknown,
+    ) =>
+      | { readonly value: T; readonly issues?: undefined }
+      | { readonly issues: readonly { readonly message?: string }[] }
+      | Promise<
+          | { readonly value: T; readonly issues?: undefined }
+          | { readonly issues: readonly { readonly message?: string }[] }
+        >;
+  };
+}
+
 /** JSON in the `data` field. This is the default codec. */
 export class JsonCodec<T = unknown> implements Codec<T> {
   encode(body: T): string {
