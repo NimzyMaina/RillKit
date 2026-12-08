@@ -24,12 +24,14 @@ import { Confirm } from "@/components/confirm";
 import { PageHeader } from "@/components/page-header";
 import { errorMessage, useApiKeys, useConnection, useCreateApiKey, useRevokeApiKey, useTenants } from "@/api/queries";
 import type { ApiKey, NewApiKey } from "@/api/types";
+import { track } from "@/lib/analytics";
 import { fmtDateTime, relativeTime } from "@/lib/format";
 
 async function copy(text: string, what: string) {
   try {
     await navigator.clipboard.writeText(text);
     toast.success(`${what} copied`);
+    track("copy", { what });
     return true;
   } catch {
     toast.error("Could not copy", { description: "Select the text and copy it by hand." });
@@ -83,6 +85,12 @@ function ApiKeysCard({ tenant }: { tenant: string }) {
   const [secret, setSecret] = useState<NewApiKey | null>(null);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
 
+  function closeSecret() {
+    if (secret === null) return;
+    track("api_key_secret_close");
+    setSecret(null);
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     try {
@@ -105,7 +113,10 @@ function ApiKeysCard({ tenant }: { tenant: string }) {
         <CardTitle>API keys</CardTitle>
         <CardDescription>Workers present a key when they connect. Revoking one closes its connections at once.</CardDescription>
         <CardAction>
-          <Button onClick={() => setCreating(true)}>
+          <Button onClick={() => {
+            track("api_key_create_open");
+            setCreating(true);
+          }}>
             <PlusIcon data-icon="inline-start" />
             New key
           </Button>
@@ -207,7 +218,7 @@ function ApiKeysCard({ tenant }: { tenant: string }) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={secret !== null} onOpenChange={(o) => !o && setSecret(null)}>
+      <Dialog open={secret !== null} onOpenChange={(o) => !o && closeSecret()}>
         <DialogContent onInteractOutside={(e) => e.preventDefault()} data-testid="secret-dialog">
           <DialogHeader>
             <DialogTitle>Copy your new key</DialogTitle>
@@ -217,7 +228,7 @@ function ApiKeysCard({ tenant }: { tenant: string }) {
             </DialogDescription>
           </DialogHeader>
           <div className="flex items-center gap-2 rounded-2xl border bg-muted/50 p-2 pl-4">
-            <code className="min-w-0 flex-1 font-mono text-[0.8rem] break-all select-all" data-testid="secret-value">
+            <code className="umami-block min-w-0 flex-1 font-mono text-[0.8rem] break-all select-all" data-testid="secret-value">
               {secret?.key}
             </code>
             {secret && <CopyButton text={secret.key} what="API key" />}
@@ -231,7 +242,7 @@ function ApiKeysCard({ tenant }: { tenant: string }) {
             </AlertDescription>
           </Alert>
           <DialogFooter>
-            <Button onClick={() => setSecret(null)}>I have stored it</Button>
+            <Button onClick={closeSecret}>I have stored it</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -297,7 +308,7 @@ function ConnectionCard({ tenant }: { tenant: string }) {
               <span className="font-mono text-xs text-[#ffffeb]/70">.env</span>
               <span className="font-mono text-xs text-[#ffffeb]/70">{data?.control_url}</span>
             </div>
-            <pre className="overflow-x-auto p-4 font-mono text-[0.8rem] leading-relaxed" data-testid="env-block">
+            <pre className="umami-block overflow-x-auto p-4 font-mono text-[0.8rem] leading-relaxed" data-testid="env-block">
               {text.split("\n").map((line) => {
                 const i = line.indexOf("=");
                 const k = line.slice(0, i);

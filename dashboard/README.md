@@ -64,6 +64,24 @@ The first time you run the tests, install the browser: `npx playwright install c
   dashboard never displays stored secrets: API keys show only their prefix, and a new key's secret
   is shown once.
 
+## Analytics
+
+The dashboard is **untracked by default**. The server injects the Umami tracker only when
+`RILLKIT_SERVER_UMAMI_SCRIPT_URL` and `RILLKIT_SERVER_UMAMI_WEBSITE_ID` are set on that
+deployment (see [`../server/README.md`](../server/README.md)); otherwise `window.umami` is absent
+and `track()` in `src/lib/analytics.ts` does nothing. That keeps someone else's copy of the demo
+from reporting to the original demo's Umami website. `RILLKIT_SERVER_UMAMI_RECORDER_URL` adds
+session replays, and `RILLKIT_SERVER_UMAMI_DOMAINS` restricts tracking to specific hostnames.
+
+Custom events cover sign-in, navigation, overview controls, streams, stream tabs/messages/DLQ,
+activity and settings; directive outcomes and API errors are recorded centrally in
+`src/api/queries.ts`. Event names are snake_case (for example `login_success`, `stream_create`,
+`directive_result`, `dlq_replay`).
+
+When the server sets `RILLKIT_SERVER_DEMO_TOKEN`, the login page offers a copy button for the
+public demo token and records `demo_token_copy`. Leave it unset for a real deployment: it exposes
+the admin token in the page HTML.
+
 ## Design tokens
 
 Defined as shadcn CSS variables in `src/index.css`; light (cream) is the default, `.dark` is the

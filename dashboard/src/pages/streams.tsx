@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRightIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, SearchIcon, WavesIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PageHeader } from "@/components/page-header";
 import { StateBadge } from "@/components/state-badge";
 import { useOverview } from "@/api/queries";
+import { track } from "@/lib/analytics";
 import { fmtCompact, fmtInt, fmtRate } from "@/lib/format";
 import { Link, navigate, paths } from "@/lib/router";
 
@@ -31,6 +32,18 @@ export function StreamsPage({ tenant }: { tenant: string }) {
   const pages = Math.max(1, Math.ceil(matching.length / PAGE));
   const page = Math.min(pageIndex, pages - 1);
   const streams = matching.slice(page * PAGE, page * PAGE + PAGE);
+  const resultCount = useRef(0);
+  resultCount.current = matching.length;
+
+  // Debounced so typing a stream name does not send one event per keystroke.
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) return;
+    const timer = window.setTimeout(() => {
+      track("stream_search", { query_len: q.length, results: resultCount.current });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   return (
     <div className="flex flex-col gap-8">
@@ -50,7 +63,10 @@ export function StreamsPage({ tenant }: { tenant: string }) {
           ) : undefined
         }
         actions={
-          <Button onClick={() => setCreating(true)}>
+          <Button onClick={() => {
+            track("stream_create_open");
+            setCreating(true);
+          }}>
             <PlusIcon data-icon="inline-start" />
             New stream
           </Button>
@@ -171,11 +187,17 @@ export function StreamsPage({ tenant }: { tenant: string }) {
               Page {page + 1} of {pages} · {fmtInt(matching.length)} streams
             </span>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPageIndex(page - 1)}>
+              <Button variant="outline" size="sm" disabled={page === 0} onClick={() => {
+                track("stream_page_change", { direction: "previous", page });
+                setPageIndex(page - 1);
+              }}>
                 <ChevronLeftIcon data-icon="inline-start" />
                 Previous
               </Button>
-              <Button variant="outline" size="sm" disabled={page + 1 >= pages} onClick={() => setPageIndex(page + 1)}>
+              <Button variant="outline" size="sm" disabled={page + 1 >= pages} onClick={() => {
+                track("stream_page_change", { direction: "next", page: page + 2 });
+                setPageIndex(page + 1);
+              }}>
                 Next
                 <ChevronRightIcon data-icon="inline-end" />
               </Button>

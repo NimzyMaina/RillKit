@@ -72,6 +72,10 @@ Nothing needs a clone or a local build. The image contains the server and the bu
 | `RILLKIT_SERVER_NODE_TTL_SEC` | `30` | A worker silent this long counts as offline |
 | `RILLKIT_SERVER_REPLICA_ID` | hostname, pid | Names the replica in logs and `/api/health` |
 | `RILLKIT_SERVER_LOG_LEVEL` | `INFO` | |
+| `RILLKIT_SERVER_UMAMI_SCRIPT_URL`, `..._WEBSITE_ID` | none | Inject the Umami tracker into the dashboard for this deployment only; set both or neither |
+| `RILLKIT_SERVER_UMAMI_RECORDER_URL` | none | Also inject the Umami replay recorder (needs the two above) |
+| `RILLKIT_SERVER_UMAMI_DOMAINS` | none | Comma-separated hosts Umami accepts events from |
+| `RILLKIT_SERVER_DEMO_TOKEN` | none | Public demos only: show this token on the login page with a copy button. Must match the admin token |
 
 ## TLS
 

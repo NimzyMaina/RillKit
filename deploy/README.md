@@ -46,6 +46,26 @@ docker compose -f demo.yaml up -d
 
 The demo file is for local use only: its token and API key are public.
 
+### Dashboard analytics (optional)
+
+The demo dashboard is untracked by default. To send analytics from a demo you own, set these on
+that deployment (the environment, or a `.env` next to `demo.yaml`):
+
+```bash
+RILLKIT_SERVER_UMAMI_SCRIPT_URL=https://umami.example.com/script.js
+RILLKIT_SERVER_UMAMI_WEBSITE_ID=your-website-id
+RILLKIT_SERVER_UMAMI_RECORDER_URL=https://umami.example.com/recorder.js   # optional
+RILLKIT_SERVER_UMAMI_DOMAINS=demo.example.com                            # optional
+```
+
+Only set them for your own demo: every dashboard served by that deployment reports to that Umami
+website. Leave them unset and the dashboard stays untracked, so someone else running the demo
+never reports to yours.
+
+For a public demo, also set `RILLKIT_SERVER_DEMO_TOKEN` to the demo admin token. The login page
+then offers a copy button for it. Never set it for a real deployment: it exposes the admin token
+in the page HTML.
+
 ## Your own Postgres
 
 Use a managed database or one you already run:

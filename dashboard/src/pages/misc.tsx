@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CompassIcon, PlusIcon, WavesIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { NewTenantDialog } from "@/components/new-tenant-dialog";
 import { Wordmark } from "@/components/wordmark";
+import { track } from "@/lib/analytics";
 import { navigate } from "@/lib/router";
 import { clearToken } from "@/lib/auth";
 
@@ -17,6 +18,9 @@ export function LoadingPage() {
 }
 
 export function NotFoundPage({ message }: { message?: string }) {
+  useEffect(() => {
+    track("not_found", { path: window.location.pathname, tenant_unknown: Boolean(message) });
+  }, [message]);
   return (
     <div className="flex min-h-svh flex-col items-center justify-center gap-10 p-6">
       <Wordmark />
@@ -50,11 +54,17 @@ export function NoTenantsPage() {
           <EmptyDescription>Create a tenant, then connect workers to it with an API key.</EmptyDescription>
         </EmptyHeader>
         <EmptyContent className="flex-row justify-center">
-          <Button onClick={() => setOpen(true)}>
+          <Button onClick={() => {
+            track("tenant_create_open");
+            setOpen(true);
+          }}>
             <PlusIcon data-icon="inline-start" />
             New tenant
           </Button>
-          <Button variant="ghost" onClick={() => clearToken("user")}>
+          <Button variant="ghost" onClick={() => {
+            track("logout", { reason: "user" });
+            clearToken("user");
+          }}>
             Sign out
           </Button>
         </EmptyContent>
