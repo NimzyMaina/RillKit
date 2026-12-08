@@ -586,27 +586,31 @@ class ControlPlane:
             plan = plan_directive(self.keys, directive)
         except (DirectiveError, ValueError) as e:
             return self._ack(directive_id, "REJECTED", error=str(e))
+        # The ACK describes the targeted subscription when the directive names one (spec 5.3),
+        # so every status after planning carries the plan's target, not just the final APPLIED.
+        target = ({"stream": plan["stream"], "group": plan["group"]}
+                  if plan["cmd"] in ACTIONS else plan["target"])
         try:
             if plan["cmd"] in ACTIONS:
                 if not self.client.set(self.keys.dedup(directive_id), "1", nx=True,
                                        ex=DEDUP_TTL):
-                    return self._ack(directive_id, "DUPLICATE")
+                    return self._ack(directive_id, "DUPLICATE", target=target)
                 result = self._act(plan)
-                return self._ack(directive_id, "APPLIED", result=result)
+                return self._ack(directive_id, "APPLIED", target=target, result=result)
             fields = {**plan["fields"], "directive_id": directive_id,
                       "updated_at": str(int(time.time() * 1000))}
             if not self._write_state(self.keys.dedup(directive_id), plan["key"], fields):
-                return self._ack(directive_id, "DUPLICATE")
+                return self._ack(directive_id, "DUPLICATE", target=target)
             self._publish(plan["channel"], json.dumps({"directive_id": directive_id}))
         except Exception as e:
             log.error("directive %s failed: %s", directive_id, e)
-            return self._ack(directive_id, "FAILED", error=str(e))
+            return self._ack(directive_id, "FAILED", error=str(e), target=target)
         try:
             self.hydrate()  # this node at once; the others on the wakeup
         except Exception as e:
             log.warning("directive %s applied, but re-reading the state failed: %s",
                         directive_id, e)
-        return self._ack(directive_id, "APPLIED", target=plan["target"])
+        return self._ack(directive_id, "APPLIED", target=target)
 
     def _write_state(self, dedup: str, key: str, fields: Mapping[str, str]) -> bool:
         """Record the directive id and write the state, once. False if already applied.

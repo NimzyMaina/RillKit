@@ -109,6 +109,37 @@ def test_a_directive_is_applied_once(admin, keys):
     assert admin.control.desired().state == "RUNNING"
 
 
+def test_a_stream_scoped_ack_reports_that_subscriptions_state(node, name):
+    worker = node()
+    stream = Stream(name, group="g")
+    collecting(worker, stream, [])
+    worker.start()
+    try:
+        assert worker.control is not None
+        target = {"stream": name, "group": "g"}
+        pause = {"type": "DIRECTIVE", "directive_id": f"dir_{uuid.uuid4().hex[:8]}",
+                 "cmd": "SET_STATE", "scope": "stream", "target": target,
+                 "params": {"state": "PAUSED"}}
+        first = worker.control.apply(pause)
+        assert first["status"] == "APPLIED"
+        assert first["current_state"]["state"] == "PAUSED"
+
+        # The node is still RUNNING globally; only this subscription is paused.
+        replay = worker.control.apply({
+            "type": "DIRECTIVE", "directive_id": f"dir_{uuid.uuid4().hex[:8]}",
+            "cmd": "EXECUTE_REPLAY", "scope": "global", "target": target,
+            "params": {"count": 1},
+        })
+        assert replay["status"] == "APPLIED"
+        assert replay["current_state"]["state"] == "PAUSED"
+
+        again = worker.control.apply(pause)
+        assert again["status"] == "DUPLICATE"
+        assert again["current_state"]["state"] == "PAUSED"
+    finally:
+        worker.stop(5)
+
+
 def test_concurrency_scales_lanes_up_and_down(node, admin, r, name):
     worker = node()
     stream = Stream(name, group="g")

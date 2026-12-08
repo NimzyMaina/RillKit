@@ -156,11 +156,18 @@ as one transaction when both keys share a hash slot (always on a single server, 
 hash-tagged keys). Otherwise `XADD` runs first and `XACK` after: a failure in between leaves the
 message pending, so it can reach the DLQ twice but is never lost.
 
+Before the transaction, an SDK MUST check that the destination exists as a stream or not at all
+(an `XLEN`, already covered by the tenant ACL's `+@stream` rule, is enough). Redis runs every
+command in `MULTI`/`EXEC` even when one fails, so without the check a destination of the wrong
+type would fail the `XADD` and still let the `XACK` drop the only copy.
+
 ### Replay
 
 Replaying moves DLQ entries back, oldest first: each is added to the stream as `replay_entry`
 (vector), which drops every `x-` field and keeps the rest (`data`, `traceparent`, headers), then
 deleted from the DLQ, in one transaction when the keys share a slot, else add first, then delete.
+The same destination check as the DLQ move applies before the transaction, so a failed append
+leaves the DLQ entry in place.
 
 ## 7. Consumer heartbeats and the registry
 

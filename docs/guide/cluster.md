@@ -103,6 +103,8 @@ Two things are cluster-specific:
 | cluster, same slot (`HashTagKeys`) | one `MULTI`/`EXEC` transaction on the node that owns the slot |
 | cluster, different slots (`PlainKeys` on a cluster) | two steps, in a safe order |
 
+Before a same-slot transaction, RillKit checks that the destination exists as a stream or not at all (an `XLEN`, already allowed by the tenant rule). Redis runs every command in `MULTI`/`EXEC` even when one fails, so without the check a destination of the wrong type would fail the `XADD` and still let the `XACK` or `XDEL` drop the only copy.
+
 On a cluster the transaction is sent to the owning node directly, because not every cluster client supports transactional pipelines (valkey-py 6.1 does not). If the slot has just moved, the transaction fails before applying anything and is retried once after the client reloads the slot map. If it still fails, the message stays pending and is retried later, like any other failure.
 
 In two steps (different slots), the DLQ entry is written **before** the stream entry is acknowledged, and a replayed entry is added to the stream **before** it is deleted from the DLQ. A failure between the steps can therefore produce a duplicate (a second DLQ entry, or a message replayed twice) but never loses a message. This matches RillKit's at-least-once delivery; nothing in RillKit is exactly-once.
