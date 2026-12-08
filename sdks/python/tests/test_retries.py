@@ -1,7 +1,10 @@
 import time
 
+import pytest
+
 from helpers import dk, entries, fast, pending, settle, sk, wait_until
-from rillkit import Broker, Message
+from rillkit import Broker, ConfigurationError, Message
+from rillkit.clients import RESPONSE_ERRORS
 
 
 def test_failing_handler_delivered_max_retries_plus_one_then_dead_lettered(broker: Broker, r, name):
@@ -197,6 +200,37 @@ def test_replayed_message_is_consumed_again(broker: Broker, r, name):
     assert broker.replay_dlq(name) == 1
     assert wait_until(lambda: ok == [{"x": 1}])
     assert wait_until(lambda: pending(r, name) == 0)
+
+
+def test_replay_keeps_the_dlq_entry_when_the_stream_is_not_a_stream(broker: Broker, r, name):
+    dlq = dk(name)
+    r.xadd(dlq, {"data": "{}"})
+    r.set(sk(name), "not-a-stream")
+
+    with pytest.raises(ConfigurationError, match="not a stream"):
+        broker.replay_dlq(name)
+
+    assert r.xlen(dlq) == 1
+
+
+def test_a_failed_dead_letter_keeps_the_message_pending(broker: Broker, r, name):
+    calls = []
+
+    @broker.subscribe(name, group="g", max_retries=0, **fast())
+    def handle(body: dict):
+        calls.append(1)
+        raise ValueError("boom")
+
+    r.set(dk(name), "not-a-stream")
+    broker.start()
+    try:
+        broker.publish(name, {})
+        assert wait_until(lambda: len(calls) >= 1)
+        assert pending(r, name) == 1
+        with pytest.raises(RESPONSE_ERRORS, match="WRONGTYPE"):
+            r.xlen(dk(name))
+    finally:
+        broker.stop(5)
 
 
 def test_replay_dlq_with_custom_dlq(broker: Broker, r, name):

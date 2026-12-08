@@ -17,7 +17,7 @@ from typing import (
 )
 
 from .ack import AckPolicy
-from .clients import RESPONSE_ERRORS, Client, run_together, socket_timeout
+from .clients import RESPONSE_ERRORS, Client, require_stream, run_together, socket_timeout
 from .exceptions import AckMessage, DecodeError, NackMessage, RejectMessage
 from .keys import HEARTBEAT_PREFIX
 from .message import Message
@@ -769,6 +769,8 @@ class Subscriber:
         entry: dict[Any, Any] = dead_letter_entry(
             msg.raw, msg.id, self.stream.name, self.group, error, msg.deliveries
         )
+        # Dead-lettering is exceptional, so one extra read is cheap next to losing the message.
+        require_stream(self.client, self.dlq_key, f"move message {msg.id} to {self.dlq_key}")
         run_together(self.client, [
             ("xadd", (self.dlq_key, entry)),
             ("xack", (self.stream_key, self.group, msg.id)),
