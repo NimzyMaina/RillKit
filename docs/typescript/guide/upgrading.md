@@ -7,6 +7,13 @@ the release notes.
 The package is ESM-only. Use `import`, or `await import("rillkit")` from CommonJS tooling that
 cannot load ESM directly.
 
+## Release tags
+
+TypeScript releases use their own tags: `node-v0.1.0` for a stable release and
+`node-v0.1.0-rc.1` for a prerelease. Plain `vX.Y.Z` tags belong to the Python SDK and also
+trigger its docs snapshots; never use one for TypeScript. A `node-v*` tag runs the npm release
+workflow only after the package version matches the tag.
+
 ## Compatibility
 
 - Node.js 22 or newer.

@@ -1,0 +1,72 @@
+name: Release TypeScript SDK
+
+# Publishes sdks/typescript to npm from a node-vX.Y.Z tag:
+#
+#   git tag -a node-v0.1.0 -m "TypeScript SDK 0.1.0"
+#   git push origin node-v0.1.0
+#
+# Plain vX.Y.Z tags belong to the Python SDK and must never be used here.
+# The first publish needs the repository secret NPM_TOKEN; after the package
+# exists, configure an npm trusted publisher and the token can be removed.
+on:
+  push:
+    tags: ["node-v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: npm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm
+    defaults:
+      run:
+        working-directory: sdks/typescript
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+
+      - name: The tag matches the package version and is on main
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "node-v$version" = "${GITHUB_REF_NAME}" || {
+            echo "tag ${GITHUB_REF_NAME} != package version node-v$version"
+            exit 1
+          }
+          git -C "$GITHUB_WORKSPACE" fetch origin main --no-tags
+          git -C "$GITHUB_WORKSPACE" merge-base --is-ancestor HEAD origin/main || {
+            echo "tag ${GITHUB_REF_NAME} is not on main"
+            exit 1
+          }
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:package
+      - run: npm pack --dry-run
+
+      - name: Publish to npm
+        run: |
+          dist_tag=latest
+          case "$GITHUB_REF_NAME" in
+            *-*) dist_tag=next ;;
+          esac
+          npm publish --provenance --access public --tag "$dist_tag"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
