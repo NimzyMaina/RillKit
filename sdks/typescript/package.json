@@ -49,7 +49,9 @@
     "test:watch": "vitest",
     "spike:client": "node scripts/client-spike.mjs",
     "spike:cluster": "node scripts/cluster-spike.mjs",
-    "generate:protocol": "node scripts/generate-protocol.mjs"
+    "generate:protocol": "node scripts/generate-protocol.mjs",
+    "check:package": "publint && attw --pack . --profile esm-only",
+    "prepublishOnly": "npm run build"
   },
   "dependencies": {
     "redis": "^6.4.0",
@@ -64,13 +66,22 @@
     }
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
     "@biomejs/biome": "^2.6.10",
     "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
     "ajv": "^8.20.0",
     "json-schema-to-typescript": "^16.0.0",
+    "publint": "^0.3.25",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "ws": "^8.23.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://nimzymaina.github.io/RillKit/",
+  "bugs": {
+    "url": "https://github.com/NimzyMaina/RillKit/issues"
   }
 }

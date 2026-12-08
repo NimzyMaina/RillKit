@@ -63,6 +63,12 @@ export {
   PlainKeys,
 } from "./keys.js";
 export { createLogger, type Logger } from "./logger.js";
+export {
+  LogCapture,
+  type LogCaptureOptions,
+  type LogRecord,
+  readLogs,
+} from "./logs.js";
 export { Message } from "./message.js";
 export { Idempotent, type Middleware, type PublishCommand } from "./middleware.js";
 export {
