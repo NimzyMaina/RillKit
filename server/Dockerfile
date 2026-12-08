@@ -1,10 +1,12 @@
 # rillkit-server with the dashboard built in. Build from the repository root:
 #   docker build -f server/Dockerfile -t rillkit/server .
 
-FROM node:22-alpine AS dashboard
+# The dashboard output is architecture-independent, so build it once on the build platform. A
+# plain multi-platform build would run npm ci and Vite again for linux/arm64 under QEMU.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS dashboard
 WORKDIR /dashboard
 COPY dashboard/package.json dashboard/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY dashboard/ ./
 RUN npm run build
 
@@ -14,7 +16,8 @@ ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY sdks/python /app/sdks/python
 COPY server /app/server
-RUN cd /app/server && uv sync --frozen --no-dev --no-editable
+RUN --mount=type=cache,target=/root/.cache/uv \
+    cd /app/server && uv sync --frozen --no-dev --no-editable
 COPY --from=dashboard /dashboard/dist /app/static
 RUN useradd --system --uid 10001 rillkit
 USER rillkit
