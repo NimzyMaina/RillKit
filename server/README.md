@@ -74,6 +74,10 @@ The server needs Postgres and nothing else. It does not connect to Redis or Valk
 | `RILLKIT_SERVER_REPLICA_ID` | hostname, pid, random | Names this replica in logs and `/api/health` |
 | `RILLKIT_SERVER_LOG_LEVEL` | `INFO` | |
 | `RILLKIT_SERVER_BOOTSTRAP_TENANT`, `..._API_KEY` | none | Create this tenant and key at startup. Demos only. |
+| `RILLKIT_SERVER_UMAMI_SCRIPT_URL`, `..._WEBSITE_ID` | none | Inject the Umami tracker into the dashboard. Set both or neither; off keeps the dashboard untracked |
+| `RILLKIT_SERVER_UMAMI_RECORDER_URL` | none | Also inject the Umami replay recorder (needs the two above) |
+| `RILLKIT_SERVER_UMAMI_DOMAINS` | none | Comma-separated hosts Umami accepts events from; a second gate for demos |
+| `RILLKIT_SERVER_DEMO_TOKEN` | none | Public demos only: show this token on the login page with a copy button. Must match the admin token |
 
 **TLS.** Run it behind a reverse proxy or load balancer that terminates TLS, so workers connect
 with `wss://` (their default requirement). WebSocket upgrades must pass through to `/relay/v1`,

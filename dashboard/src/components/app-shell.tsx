@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { LogOutIcon, MoonIcon, SunIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -9,6 +9,7 @@ import { IS_MOCK } from "@/api";
 import { clearToken } from "@/lib/auth";
 import { Link, paths, useRoute } from "@/lib/router";
 import { useTheme } from "@/lib/theme";
+import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 
 export function AppShell({ tenant, children }: { tenant: string; children: ReactNode }) {
@@ -67,7 +68,10 @@ function TopBar({ tenant }: { tenant: string }) {
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={toggle}
+                onClick={() => {
+                  track("theme_toggle", { theme: theme === "dark" ? "light" : "dark" });
+                  toggle();
+                }}
                 aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
               >
                 {theme === "dark" ? <SunIcon /> : <MoonIcon />}
@@ -77,7 +81,15 @@ function TopBar({ tenant }: { tenant: string }) {
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" onClick={() => clearToken("user")} aria-label="Sign out">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => {
+                  track("logout", { reason: "user" });
+                  clearToken("user");
+                }}
+                aria-label="Sign out"
+              >
                 <LogOutIcon />
               </Button>
             </TooltipTrigger>
@@ -98,6 +110,7 @@ function NavLink({ label, href, active }: { label: string; href: string; active:
   return (
     <Link
       href={href}
+      onClick={() => track("nav_click", { section: label })}
       aria-current={active ? "page" : undefined}
       className={cn(
         "rounded-full px-3.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
@@ -111,6 +124,12 @@ function NavLink({ label, href, active }: { label: string; href: string; active:
 
 function LiveIndicator() {
   const status = useLiveStatus();
+  const previous = useRef(status);
+  useEffect(() => {
+    if (previous.current === status) return;
+    previous.current = status;
+    track("live_status_change", { status });
+  }, [status]);
   const label = status === "live" ? "Live" : status === "connecting" ? "Connecting" : "Reconnecting";
   return (
     <Tooltip>

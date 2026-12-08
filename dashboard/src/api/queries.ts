@@ -24,6 +24,7 @@ import type {
   Sample,
   StreamMessage,
 } from "./types";
+import { track } from "@/lib/analytics";
 import { resultSummary } from "@/lib/directives";
 
 // ---------------------------------------------------------------------------------------------
@@ -96,6 +97,11 @@ export function toastError(err: unknown, context?: string) {
   const title = errorTitle(err);
   const msg = errorMessage(err);
   const code = err instanceof ApiError ? err.code : undefined;
+  track("api_error", {
+    context: context ?? "request",
+    code: err instanceof ApiError ? err.code : "unknown",
+    status: err instanceof ApiError ? err.status : null,
+  });
   toast.error(context ? `${context}: ${title}` : title, {
     description: msg && msg !== title ? `${msg}${code ? ` (${code})` : ""}` : code,
   });
@@ -301,7 +307,8 @@ export function appendSamples(qc: QueryClient, t: string, ov: Overview) {
 }
 
 // Directives this tab sent, whose status we report in a toast as it changes.
-const watched = new Map<string, string>();
+type WatchedDirective = { label: string; sentAt: number };
+const watched = new Map<string, WatchedDirective>();
 
 const TERMINAL: DirectiveStatus[] = ["APPLIED", "DUPLICATE", "REJECTED", "FAILED", "UNDELIVERABLE"];
 
@@ -310,8 +317,9 @@ export function isTerminal(s: DirectiveStatus) {
 }
 
 export function reportDirective(d: Directive) {
-  const label = watched.get(d.id);
-  if (!label) return;
+  const meta = watched.get(d.id);
+  if (!meta) return;
+  const label = meta.label;
   const where = d.sent_to ? ` on ${d.sent_to}` : "";
   switch (d.status) {
     case "PENDING":
@@ -339,7 +347,16 @@ export function reportDirective(d: Directive) {
         duration: 8000,
       });
   }
-  if (isTerminal(d.status)) watched.delete(d.id);
+  if (isTerminal(d.status)) {
+    track("directive_result", {
+      cmd: d.cmd,
+      scope: d.scope,
+      status: d.status,
+      duration_ms: Date.now() - meta.sentAt,
+      has_error: Boolean(d.ack?.error),
+    });
+    watched.delete(d.id);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -351,7 +368,20 @@ export function useSendDirective(t: string) {
   return useMutation({
     mutationFn: ({ input }: { input: DirectiveInput; label: string }) =>
       api().createDirective(t, input),
-    onSuccess: (d, { label }) => {
+    onSuccess: (d, { input, label }) => {
+      const params = input.params ?? {};
+      const data: Record<string, string | number | boolean> = {
+        cmd: input.cmd,
+        scope: input.scope,
+        target: input.target?.node_id ? "node" : input.target?.stream ? "stream" : "global",
+      };
+      if (typeof params.state === "string") data.state = params.state;
+      if (typeof params.concurrency === "number") data.concurrency = params.concurrency;
+      if (typeof params.block_ms === "number") data.block_ms = params.block_ms;
+      if (typeof params.batch_size === "number") data.batch_size = params.batch_size;
+      if (typeof params.count === "number") data.count = params.count;
+      if (params.all === true) data.all = true;
+      track("directive_sent", data);
       followDirective(qc, t, d, label);
     },
     onError: (err, { label }) => toastError(err, label),
@@ -360,7 +390,7 @@ export function useSendDirective(t: string) {
 
 /** Reports a directive this tab created in a toast that follows its status. */
 function followDirective(qc: QueryClient, t: string, d: Directive, label: string) {
-  watched.set(d.id, label);
+  watched.set(d.id, { label, sentAt: Date.now() });
   upsertDirective(qc, t, d);
   reportDirective(qc.getQueryData<Directive>(qk.directive(t, d.id)) ?? d);
 }
@@ -370,7 +400,13 @@ export function useCreateStream(t: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: NewStreamInput) => api().createStream(t, input),
-    onSuccess: ({ stream, directive }) => {
+    onSuccess: ({ stream, directive }, input) => {
+      track("stream_create", {
+        start: input.start ?? "$",
+        has_directive: Boolean(directive),
+        stream: stream.stream,
+        group: stream.group,
+      });
       const label = `Create ${stream.stream} / ${stream.group}`;
       if (directive) followDirective(qc, t, directive, label);
       else
@@ -380,6 +416,12 @@ export function useCreateStream(t: string) {
         });
       return qc.invalidateQueries({ queryKey: qk.overview(t) });
     },
+    onError: (err, input) => {
+      track("stream_create_failed", {
+        start: input.start ?? "$",
+        code: err instanceof ApiError ? err.code : "unknown",
+      });
+    },
   });
 }
 
@@ -387,7 +429,13 @@ export function useCreateTenant() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: NewTenantInput) => api().createTenant(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.tenants }),
+    onSuccess: (t, input) => {
+      track("tenant_create", { id: t.id, enforce_keys: Boolean(input.enforce_keys) });
+      return qc.invalidateQueries({ queryKey: qk.tenants });
+    },
+    onError: (err) => {
+      track("tenant_create_failed", { code: err instanceof ApiError ? err.code : "unknown" });
+    },
   });
 }
 
@@ -395,7 +443,10 @@ export function useCreateApiKey(t: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (label?: string) => api().createApiKey(t, label),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.apiKeys(t) }),
+    onSuccess: (_k, label) => {
+      track("api_key_create", { has_label: Boolean(label) });
+      return qc.invalidateQueries({ queryKey: qk.apiKeys(t) });
+    },
     onError: (err) => toastError(err, "Create API key"),
   });
 }
@@ -405,6 +456,7 @@ export function useRevokeApiKey(t: string) {
   return useMutation({
     mutationFn: (id: string) => api().revokeApiKey(t, id),
     onSuccess: (k) => {
+      track("api_key_revoke", { prefix: k.prefix });
       toast.success("API key revoked", { description: `${k.prefix}… can no longer connect` });
       return qc.invalidateQueries({ queryKey: qk.apiKeys(t) });
     },
@@ -417,6 +469,14 @@ export function useSavePolicy(t: string, stream: string, group: string) {
   return useMutation({
     mutationFn: (input: PolicyInput) => api().putPolicy(t, stream, group, input),
     onSuccess: (p) => {
+      track("policy_save", {
+        enabled: p.enabled,
+        min_workers: p.min_workers,
+        max_workers: p.max_workers,
+        target_lag_per_worker: p.target_lag_per_worker,
+        upscale_cooldown_sec: p.upscale_cooldown_sec,
+        downscale_cooldown_sec: p.downscale_cooldown_sec,
+      });
       qc.setQueryData<Policy[]>(qk.policies(t), (prev) => [
         ...(prev ?? []).filter((x) => !(x.stream === stream && x.group === group)),
         p,
@@ -434,6 +494,7 @@ export function useDeletePolicy(t: string, stream: string, group: string) {
   return useMutation({
     mutationFn: () => api().deletePolicy(t, stream, group),
     onSuccess: () => {
+      track("policy_remove");
       qc.setQueryData<Policy[]>(qk.policies(t), (prev) =>
         (prev ?? []).filter((x) => !(x.stream === stream && x.group === group)),
       );

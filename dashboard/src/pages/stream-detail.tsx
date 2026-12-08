@@ -30,6 +30,7 @@ import {
   useSendDirective,
 } from "@/api/queries";
 import type { DirectiveInput, Overview, Policy, PolicyInput, StreamSummary, WorkerState } from "@/api/types";
+import { track } from "@/lib/analytics";
 import { inputLabel } from "@/lib/directives";
 import { fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtRate, relativeTime } from "@/lib/format";
 import { Link, paths, setSearchParam, useSearchParam } from "@/lib/router";
@@ -136,7 +137,10 @@ export function StreamDetailPage({ tenant, stream, group }: Props) {
         }
       />
 
-      <Tabs value={tab} onValueChange={(v) => setSearchParam("tab", v === "stats" ? null : v)} className="gap-6">
+      <Tabs value={tab} onValueChange={(v) => {
+        track("stream_tab_change", { tab: v, stream, group });
+        setSearchParam("tab", v === "stats" ? null : v);
+      }} className="gap-6">
         <TabsList variant="line" className="h-10 gap-6 border-b pb-0 w-full justify-start rounded-none" aria-label="Stream sections">
           {TABS.map((t) => (
             <TabsTrigger key={t.id} value={t.id} className="flex-none px-0 text-[0.95rem]">
@@ -154,8 +158,8 @@ export function StreamDetailPage({ tenant, stream, group }: Props) {
           <Stats s={s} />
           {s.nodes > 0 ? (
             <>
-              <ChartCard tenant={tenant} stream={stream} group={group} />
-              <TimeCard tenant={tenant} stream={stream} group={group} />
+              <ChartCard tenant={tenant} stream={stream} group={group} chart="lag" />
+              <TimeCard tenant={tenant} stream={stream} group={group} chart="time" />
               <StateCard tenant={tenant} s={s} ov={ov} />
             </>
           ) : (
@@ -220,7 +224,7 @@ function Stats({ s }: { s: StreamSummary }) {
   );
 }
 
-function ChartCard({ tenant, stream, group }: Props) {
+function ChartCard({ tenant, stream, group, chart }: Props & { chart: string }) {
   const [windowSec, setWindowSec] = useState(900);
   const { data, isPending, error } = useSamples(tenant, stream, group, windowSec);
 
@@ -235,7 +239,11 @@ function ChartCard({ tenant, stream, group }: Props) {
             variant="outline"
             size="sm"
             value={String(windowSec)}
-            onValueChange={(v) => v && setWindowSec(Number(v))}
+            onValueChange={(v) => {
+              if (!v) return;
+              track("chart_window_change", { chart, window: v, stream, group });
+              setWindowSec(Number(v));
+            }}
             aria-label="Time window"
           >
             {WINDOWS.map((w) => (
@@ -269,7 +277,7 @@ function ChartCard({ tenant, stream, group }: Props) {
   );
 }
 
-function TimeCard({ tenant, stream, group }: Props) {
+function TimeCard({ tenant, stream, group, chart }: Props & { chart: string }) {
   const [windowSec, setWindowSec] = useState(900);
   const { data, isPending, error } = useSamples(tenant, stream, group, windowSec);
   const last = data && data.length ? data[data.length - 1] : undefined;
@@ -289,7 +297,11 @@ function TimeCard({ tenant, stream, group }: Props) {
             variant="outline"
             size="sm"
             value={String(windowSec)}
-            onValueChange={(v) => v && setWindowSec(Number(v))}
+            onValueChange={(v) => {
+              if (!v) return;
+              track("chart_window_change", { chart, window: v, stream, group });
+              setWindowSec(Number(v));
+            }}
             aria-label="Time window"
           >
             {WINDOWS.map((w) => (
@@ -468,6 +480,7 @@ function WorkersCard({ tenant, s, ov }: { tenant: string; s: StreamSummary; ov: 
           className="ml-auto"
           disabled={busy || s.nodes === 0}
           onClick={() => {
+            track("concurrency_apply", { value, nodes: s.nodes, stream: s.stream, group: s.group });
             setTouched(false);
             run({ cmd: "SET_CONCURRENCY", scope: "stream", target: { stream: s.stream, group: s.group }, params: { concurrency: value } });
           }}
@@ -491,6 +504,12 @@ function PollCard({ tenant, s, ov }: { tenant: string; s: StreamSummary; ov: Ove
     if (blockMs.trim()) params.block_ms = Number(blockMs);
     if (batch.trim()) params.batch_size = Number(batch);
     if (Object.keys(params).length === 0) return;
+    track("poll_settings_apply", {
+      block_ms: params.block_ms ?? null,
+      batch_size: params.batch_size ?? null,
+      stream: s.stream,
+      group: s.group,
+    });
     run({ cmd: "SET_POLL_CONFIG", scope: "stream", target: { stream: s.stream, group: s.group }, params });
   }
 
@@ -589,16 +608,21 @@ function PolicyCard({ tenant, s }: { tenant: string; s: StreamSummary }) {
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(k, e.target.value === "" ? NaN : Number(e.target.value)),
   });
 
+  function fail(reason: string) {
+    track("policy_invalid", { reason });
+    setProblem(reason);
+  }
+
   function submit(e: FormEvent) {
     e.preventDefault();
     const f = form;
     if (![f.min_workers, f.max_workers, f.target_lag_per_worker, f.upscale_cooldown_sec, f.downscale_cooldown_sec].every(Number.isFinite))
-      return setProblem("Fill in every number.");
-    if (f.min_workers < 0) return setProblem("Min workers must be 0 or more.");
-    if (f.max_workers < f.min_workers) return setProblem("Max workers must be at least min workers.");
-    if (f.max_workers > 100000) return setProblem("Max workers is at most 100,000.");
-    if (f.target_lag_per_worker <= 0) return setProblem("Target lag per worker must be more than 0.");
-    if (f.upscale_cooldown_sec < 0 || f.downscale_cooldown_sec < 0) return setProblem("Cooldowns cannot be negative.");
+      return fail("Fill in every number.");
+    if (f.min_workers < 0) return fail("Min workers must be 0 or more.");
+    if (f.max_workers < f.min_workers) return fail("Max workers must be at least min workers.");
+    if (f.max_workers > 100000) return fail("Max workers is at most 100,000.");
+    if (f.target_lag_per_worker <= 0) return fail("Target lag per worker must be more than 0.");
+    if (f.upscale_cooldown_sec < 0 || f.downscale_cooldown_sec < 0) return fail("Cooldowns cannot be negative.");
     setProblem(null);
     save.mutate(f);
   }

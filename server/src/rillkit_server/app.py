@@ -2,10 +2,12 @@
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
 from collections import defaultdict
 from collections.abc import AsyncIterator
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -179,6 +181,37 @@ class Server:
                     log.exception("publishing the overview of %s failed", tenant_id)
 
 
+def _demo_token_script(settings: ServerSettings) -> str:
+    """The public demo token, exposed only when the deployment opts in."""
+    if settings.demo_token is None:
+        return ""
+    token = json.dumps(settings.demo_token).replace("<", "\\u003c").replace(">", "\\u003e")
+    return f"<script>window.__RILLKIT_DEMO_TOKEN__ = {token};</script>"
+
+
+def _umami_tags(settings: ServerSettings) -> str:
+    """The analytics scripts injected into the dashboard, or an empty string when opted out."""
+    if settings.umami_script_url is None or settings.umami_website_id is None:
+        return ""
+    website_id = escape(settings.umami_website_id, quote=True)
+    domains = (
+        f' data-domains="{escape(settings.umami_domains, quote=True)}"'
+        if settings.umami_domains
+        else ""
+    )
+    tags = (
+        f'<script defer src="{escape(settings.umami_script_url, quote=True)}"'
+        f' data-website-id="{website_id}"'
+        f' data-performance="true" data-errors="true"{domains}></script>'
+    )
+    if settings.umami_recorder_url is not None:
+        tags += (
+            f'\n<script defer src="{escape(settings.umami_recorder_url, quote=True)}"'
+            f' data-website-id="{website_id}"{domains}></script>'
+        )
+    return tags
+
+
 def create_app(settings: ServerSettings | None = None) -> FastAPI:
     settings = settings or ServerSettings.from_env()
     server = Server(settings)
@@ -224,6 +257,22 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     static = Path(settings.static_dir) if settings.static_dir else None
     if static is not None and (static / "index.html").is_file():
         root = static.resolve()
+        injected = "\n".join(
+            part for part in (_demo_token_script(settings), _umami_tags(settings)) if part
+        )
+
+        def index_response() -> Response:
+            if not injected:
+                return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
+            text = (root / "index.html").read_text(encoding="utf-8")
+            if "<head>" in text:
+                text = text.replace("<head>", f"<head>\n{injected}", 1)
+            elif "</head>" in text:
+                text = text.replace("</head>", f"{injected}\n</head>", 1)
+            else:
+                text = f"{injected}\n{text}"
+            return Response(text, media_type="text/html",
+                            headers={"Cache-Control": "no-cache"})
 
         @app.get("/{path:path}", include_in_schema=False)
         async def dashboard(path: str) -> Response:
@@ -241,5 +290,5 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                 # fallback would answer HTML, and the browser refuses to run it: 404 instead.
                 return ApiError("NOT_FOUND", f"no asset /{path}").response()
             # index.html must be revalidated, or a stale tab keeps asking for removed chunks.
-            return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
+            return index_response()
     return app

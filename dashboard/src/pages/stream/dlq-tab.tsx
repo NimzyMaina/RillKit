@@ -15,6 +15,7 @@ import { MessageDetail } from "@/components/message-detail";
 import { DirectiveStatusBadge } from "@/components/state-badge";
 import { errorMessage, errorTitle, isTerminal, qk, useDirective, useMessages, useSendDirective } from "@/api/queries";
 import type { DirectiveInput, StreamMessage, StreamSummary } from "@/api/types";
+import { track } from "@/lib/analytics";
 import { inputLabel, resultSummary } from "@/lib/directives";
 import { fmtBytes, fmtDateTime, fmtInt, idTime, prettyData } from "@/lib/format";
 
@@ -105,7 +106,10 @@ export function DlqTab({ tenant, s }: { tenant: string; s: StreamSummary }) {
             title={`Replay all ${fmtInt(total)} messages?`}
             description={<p>Every entry in the DLQ goes back onto the stream, oldest first, and is handled again.</p>}
             confirmLabel="Replay all"
-            onConfirm={() => run({ count: Math.max(1, Math.min(total, 100000)) })}
+            onConfirm={() => {
+              track("dlq_replay", { scope: "all", count: total });
+              run({ count: Math.max(1, Math.min(total, 100000)) });
+            }}
             trigger={
               <Button variant="secondary" size="sm" disabled={busy || total === 0}>
                 <RotateCcwIcon data-icon="inline-start" />
@@ -122,7 +126,10 @@ export function DlqTab({ tenant, s }: { tenant: string; s: StreamSummary }) {
               </p>
             }
             confirmLabel="Purge DLQ"
-            onConfirm={() => run({ all: true }, "DELETE_DLQ")}
+            onConfirm={() => {
+              track("dlq_delete", { scope: "all", count: total });
+              run({ all: true }, "DELETE_DLQ");
+            }}
             trigger={
               <Button variant="ghost" size="sm" className="text-destructive" disabled={busy || total === 0}>
                 <Trash2Icon data-icon="inline-start" />
@@ -137,7 +144,10 @@ export function DlqTab({ tenant, s }: { tenant: string; s: StreamSummary }) {
         {selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-lavender/40 px-4 py-2.5 text-sm dark:bg-lavender/10" role="region" aria-label="Selection">
             <span className="font-medium font-numeric">{fmtInt(selected.size)} selected</span>
-            <Button size="sm" disabled={busy} onClick={() => run({ ids })}>
+            <Button size="sm" disabled={busy} onClick={() => {
+              track("dlq_replay", { scope: "selected", count: selected.size });
+              run({ ids });
+            }}>
               <RotateCcwIcon data-icon="inline-start" />
               Replay selected
             </Button>
@@ -146,7 +156,10 @@ export function DlqTab({ tenant, s }: { tenant: string; s: StreamSummary }) {
               title={`Delete ${fmtInt(selected.size)} ${selected.size === 1 ? "entry" : "entries"}?`}
               description={<p>They are removed from the DLQ for good and will not be handled again.</p>}
               confirmLabel="Delete"
-              onConfirm={() => run({ ids }, "DELETE_DLQ")}
+              onConfirm={() => {
+                track("dlq_delete", { scope: "selected", count: selected.size });
+                run({ ids }, "DELETE_DLQ");
+              }}
               trigger={
                 <Button size="sm" variant="ghost" className="text-destructive" disabled={busy}>
                   <Trash2Icon data-icon="inline-start" />
@@ -154,7 +167,10 @@ export function DlqTab({ tenant, s }: { tenant: string; s: StreamSummary }) {
                 </Button>
               }
             />
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => {
+              track("dlq_clear_selection");
+              setSelected(new Set());
+            }}>
               Clear
             </Button>
           </div>
@@ -200,7 +216,10 @@ export function DlqTab({ tenant, s }: { tenant: string; s: StreamSummary }) {
                     <Checkbox
                       aria-label="Select this page"
                       checked={allOnPage ? true : someOnPage ? "indeterminate" : false}
-                      onCheckedChange={(v) => pageIds.forEach((id) => toggle(id, v === true))}
+                      onCheckedChange={(v) => {
+                        track("dlq_select_page", { count: pageIds.length, selected: v === true });
+                        pageIds.forEach((id) => toggle(id, v === true));
+                      }}
                     />
                   </TableHead>
                   <TableHead>Failed at</TableHead>
@@ -289,7 +308,10 @@ export function DlqTab({ tenant, s }: { tenant: string; s: StreamSummary }) {
             variant="outline"
             size="sm"
             disabled={cursors.length === 1}
-            onClick={() => setCursors((c) => c.slice(0, -1))}
+            onClick={() => {
+              track("dlq_page_change", { direction: "previous" });
+              setCursors((c) => c.slice(0, -1));
+            }}
           >
             <ChevronLeftIcon data-icon="inline-start" />
             Previous
@@ -298,7 +320,11 @@ export function DlqTab({ tenant, s }: { tenant: string; s: StreamSummary }) {
             variant="outline"
             size="sm"
             disabled={!page.data?.next_before}
-            onClick={() => page.data?.next_before && setCursors((c) => [...c, page.data!.next_before])}
+            onClick={() => {
+              if (!page.data?.next_before) return;
+              track("dlq_page_change", { direction: "next" });
+              setCursors((c) => [...c, page.data!.next_before]);
+            }}
           >
             Next
             <ChevronRightIcon data-icon="inline-end" />
@@ -336,7 +362,10 @@ function EntryActions({
   return (
     <section className="flex flex-col gap-3 rounded-2xl border bg-muted/30 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={busy} onClick={() => run({ ids: [m.id] })}>
+        <Button size="sm" disabled={busy} onClick={() => {
+          track("dlq_replay", { scope: "one", count: 1 });
+          run({ ids: [m.id] });
+        }}>
           <RotateCcwIcon data-icon="inline-start" />
           Replay
         </Button>
@@ -349,7 +378,10 @@ function EntryActions({
           title="Delete this entry?"
           description={<p>It is removed from the DLQ for good and will not be handled again.</p>}
           confirmLabel="Delete"
-          onConfirm={() => run({ ids: [m.id] }, "DELETE_DLQ")}
+          onConfirm={() => {
+            track("dlq_delete", { scope: "one", count: 1 });
+            run({ ids: [m.id] }, "DELETE_DLQ");
+          }}
           trigger={
             <Button size="sm" variant="ghost" className="ml-auto text-destructive" disabled={busy}>
               <Trash2Icon data-icon="inline-start" />
@@ -372,7 +404,7 @@ function EntryActions({
             id="dlq-edit"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            className="max-h-80 min-h-40 font-mono text-xs"
+            className="umami-block max-h-80 min-h-40 font-mono text-xs"
             spellCheck={false}
             aria-invalid={!parsed.ok}
           />
@@ -391,7 +423,11 @@ function EntryActions({
               size="sm"
               className="ml-auto"
               disabled={busy || !parsed.ok || !changed}
-              onClick={() => parsed.ok && run({ ids: [m.id], data: { [m.id]: JSON.stringify(parsed.value) } })}
+              onClick={() => {
+                if (!parsed.ok) return;
+                track("dlq_edit_replay", { scope: "one" });
+                run({ ids: [m.id], data: { [m.id]: JSON.stringify(parsed.value) } });
+              }}
             >
               <RotateCcwIcon data-icon="inline-start" />
               Replay edited

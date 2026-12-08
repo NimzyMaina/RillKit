@@ -7,6 +7,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { SeriesChart, StackedBars, type Point } from "@/components/charts";
 import { errorMessage, errorTitle, useMetrics } from "@/api/queries";
 import type { Metrics, MetricsTotals } from "@/api/types";
+import { track } from "@/lib/analytics";
 import { fmtBytes, fmtCompact, fmtInt, fmtRate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -126,7 +127,11 @@ export function Throughput({ tenant }: { tenant: string }) {
           type="single"
           variant="outline"
           value={String(windowSec)}
-          onValueChange={(v) => v && setWindowSec(Number(v))}
+          onValueChange={(v) => {
+            if (!v) return;
+            track("overview_window_change", { window: v });
+            setWindowSec(Number(v));
+          }}
           aria-label="Time window"
         >
           {WINDOWS.map((w) => (

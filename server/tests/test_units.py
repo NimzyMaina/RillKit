@@ -124,6 +124,50 @@ def test_settings_need_a_database_and_a_strong_token(monkeypatch):
     assert "s3cret" not in repr(settings) and "db/x" not in repr(settings)
 
 
+def test_umami_settings_are_opt_in(monkeypatch):
+    monkeypatch.setenv("RILLKIT_SERVER_DATABASE_URL", "postgresql://db/x")
+    monkeypatch.setenv("RILLKIT_SERVER_ADMIN_TOKEN", "s3cret-token-0123456789")
+    for name in ("SCRIPT_URL", "WEBSITE_ID", "RECORDER_URL", "DOMAINS"):
+        monkeypatch.delenv(f"RILLKIT_SERVER_UMAMI_{name}", raising=False)
+
+    settings = ServerSettings.from_env()
+    assert settings.umami_script_url is None
+    assert settings.umami_website_id is None
+    assert settings.umami_recorder_url is None
+    assert settings.umami_domains is None
+
+    base = {"database_url": "postgresql://x", "admin_token": "x" * 16}
+    blank = ServerSettings(**base, umami_script_url="  ", umami_website_id="")
+    assert blank.umami_script_url is None and blank.umami_website_id is None
+    with pytest.raises(SettingsError, match="UMAMI"):
+        ServerSettings(**base, umami_script_url="http://umami/script.js")
+    with pytest.raises(SettingsError, match="UMAMI"):
+        ServerSettings(**base, umami_recorder_url="http://umami/recorder.js")
+
+    monkeypatch.setenv("RILLKIT_SERVER_UMAMI_SCRIPT_URL", "http://umami/script.js")
+    monkeypatch.setenv("RILLKIT_SERVER_UMAMI_WEBSITE_ID", "website-id")
+    monkeypatch.setenv("RILLKIT_SERVER_UMAMI_RECORDER_URL", "http://umami/recorder.js")
+    monkeypatch.setenv("RILLKIT_SERVER_UMAMI_DOMAINS", "demo.example.com")
+    settings = ServerSettings.from_env()
+    assert settings.umami_script_url == "http://umami/script.js"
+    assert settings.umami_website_id == "website-id"
+    assert settings.umami_recorder_url == "http://umami/recorder.js"
+    assert settings.umami_domains == "demo.example.com"
+
+
+def test_demo_token_is_opt_in(monkeypatch):
+    monkeypatch.setenv("RILLKIT_SERVER_DATABASE_URL", "postgresql://db/x")
+    monkeypatch.setenv("RILLKIT_SERVER_ADMIN_TOKEN", "s3cret-token-0123456789")
+    monkeypatch.delenv("RILLKIT_SERVER_DEMO_TOKEN", raising=False)
+    assert ServerSettings.from_env().demo_token is None
+
+    monkeypatch.setenv("RILLKIT_SERVER_DEMO_TOKEN", " demo-token ")
+    assert ServerSettings.from_env().demo_token == "demo-token"
+
+    blank = ServerSettings(database_url="postgresql://x", admin_token="x" * 16, demo_token="  ")
+    assert blank.demo_token is None
+
+
 def test_counter_deltas_handle_new_nodes_and_restarts():
     from rillkit_server.autoscaler import add_deltas
 

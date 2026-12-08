@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ArrowRightIcon, KeyRoundIcon } from "lucide-react";
+import { ArrowRightIcon, CheckIcon, CopyIcon, KeyRoundIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -10,16 +10,43 @@ import { IS_MOCK } from "@/api";
 import { ApiError } from "@/api/client";
 import { api, errorTitle } from "@/api/queries";
 import { consumeSignOutReason, setToken } from "@/lib/auth";
+import { track } from "@/lib/analytics";
+
+// The server injects this only for a public demo (RILLKIT_SERVER_DEMO_TOKEN).
+const DEMO_TOKEN = typeof window !== "undefined"
+  ? (window as Window & { __RILLKIT_DEMO_TOKEN__?: string }).__RILLKIT_DEMO_TOKEN__ ?? null
+  : null;
 
 export function LoginPage() {
   const [token, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [demoCopied, setDemoCopied] = useState(false);
   const [expired] = useState(() => consumeSignOutReason() === "expired");
+
+  async function copyDemoToken() {
+    if (!DEMO_TOKEN) return;
+    try {
+      await navigator.clipboard.writeText(DEMO_TOKEN);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = DEMO_TOKEN;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+    setDemoCopied(true);
+    track("demo_token_copy", { source: "login" });
+    window.setTimeout(() => setDemoCopied(false), 1600);
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     const value = token.trim();
+    track("login_submit", { has_token: Boolean(value) });
     if (!value) {
       setError("Paste the server's admin token.");
       return;
@@ -29,11 +56,20 @@ export function LoginPage() {
     // Check the token before storing it.
     try {
       await api().checkToken(value);
+      track("login_success");
       setToken(value);
     } catch (err) {
       setBusy(false);
-      if (err instanceof ApiError && err.status === 401) setError("That token was rejected by the server.");
-      else setError(`${errorTitle(err)}. ${err instanceof Error ? err.message : ""}`.trim());
+      if (err instanceof ApiError && err.status === 401) {
+        track("login_failed", { reason: "rejected", status: err.status });
+        setError("That token was rejected by the server.");
+      } else {
+        track("login_failed", {
+          reason: "other",
+          status: err instanceof ApiError ? err.status : null,
+        });
+        setError(`${errorTitle(err)}. ${err instanceof Error ? err.message : ""}`.trim());
+      }
     }
   }
 
@@ -103,6 +139,18 @@ export function LoginPage() {
                   Kept in this browser's local storage until you sign out.
                   {IS_MOCK && " Mock mode: any token works."}
                 </FieldDescription>
+              )}
+              {DEMO_TOKEN && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-fit"
+                  onClick={() => void copyDemoToken()}
+                >
+                  {demoCopied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+                  {demoCopied ? "Copied" : "Copy demo token"}
+                </Button>
               )}
             </Field>
           </FieldGroup>

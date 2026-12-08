@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/page-header";
 import { DirectiveStatusBadge, StateBadge } from "@/components/state-badge";
 import { useDirectives } from "@/api/queries";
 import type { Directive } from "@/api/types";
+import { track } from "@/lib/analytics";
 import { describe, targetLabel } from "@/lib/directives";
 import { fmtDateTime, fmtInt, fmtTime, relativeTime } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
@@ -33,13 +34,17 @@ export function ActivityPage({ tenant }: { tenant: string }) {
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
 
-  const toggle = (id: string) =>
+  const toggle = (id: string, d: Directive) => {
+    if (!open.has(id)) {
+      track("activity_expand", { cmd: d.cmd, scope: d.scope, source: d.source, status: d.status });
+    }
     setOpen((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  };
 
   return (
     <div className="flex flex-col gap-8">
@@ -54,6 +59,7 @@ export function ActivityPage({ tenant }: { tenant: string }) {
             value={filter}
             onValueChange={(v) => {
               if (!v) return;
+              track("activity_filter", { source: v });
               setFilter(v as Filter);
               setPageIndex(0);
             }}
@@ -106,7 +112,7 @@ export function ActivityPage({ tenant }: { tenant: string }) {
                       <TableRow
                         data-directive={d.id}
                         className={cn("cursor-pointer", expanded && "border-b-0 bg-muted/40")}
-                        onClick={() => toggle(d.id)}
+                        onClick={() => toggle(d.id, d)}
                       >
                         <TableCell className="pl-4">
                           <Button
@@ -117,7 +123,7 @@ export function ActivityPage({ tenant }: { tenant: string }) {
                             aria-label={expanded ? "Hide details" : "Show details"}
                             onClick={(e) => {
                               e.stopPropagation();
-                              toggle(d.id);
+                              toggle(d.id, d);
                             }}
                           >
                             <ChevronRightIcon className={cn("transition-transform", expanded && "rotate-90")} />
@@ -175,7 +181,10 @@ export function ActivityPage({ tenant }: { tenant: string }) {
                 variant="outline"
                 size="sm"
                 disabled={pageIndex === 0 || isFetching}
-                onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+                onClick={() => {
+                  track("activity_page_change", { direction: "previous" });
+                  setPageIndex((p) => Math.max(0, p - 1));
+                }}
               >
                 <ChevronLeftIcon data-icon="inline-start" />
                 Previous
@@ -184,7 +193,10 @@ export function ActivityPage({ tenant }: { tenant: string }) {
                 variant="outline"
                 size="sm"
                 disabled={pageIndex + 1 >= pages || isFetching}
-                onClick={() => setPageIndex((p) => p + 1)}
+                onClick={() => {
+                  track("activity_page_change", { direction: "next" });
+                  setPageIndex((p) => p + 1);
+                }}
               >
                 Next
                 <ChevronRightIcon data-icon="inline-end" />

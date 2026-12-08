@@ -62,6 +62,13 @@ services:
       RILLKIT_SERVER_PUBLIC_URL: http://localhost:${RILLKIT_DEMO_PORT:-8080}
       RILLKIT_SERVER_BOOTSTRAP_TENANT: demo
       RILLKIT_SERVER_BOOTSTRAP_API_KEY: rk_demo_local_only_not_a_secret_0000000000
+      # Dashboard analytics are off unless set, so other people's demos never report to yours.
+      RILLKIT_SERVER_UMAMI_SCRIPT_URL: ${RILLKIT_SERVER_UMAMI_SCRIPT_URL:-}
+      RILLKIT_SERVER_UMAMI_WEBSITE_ID: ${RILLKIT_SERVER_UMAMI_WEBSITE_ID:-}
+      RILLKIT_SERVER_UMAMI_RECORDER_URL: ${RILLKIT_SERVER_UMAMI_RECORDER_URL:-}
+      RILLKIT_SERVER_UMAMI_DOMAINS: ${RILLKIT_SERVER_UMAMI_DOMAINS:-}
+      # Public demos only: show this token on the login page with a copy button.
+      RILLKIT_SERVER_DEMO_TOKEN: ${RILLKIT_SERVER_DEMO_TOKEN:-}
     depends_on:
       postgres:
         condition: service_healthy
