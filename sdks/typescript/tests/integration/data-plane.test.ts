@@ -402,7 +402,18 @@ integration("data plane integration", () => {
   it("keeps a message pending when the DLQ key holds another type", async () => {
     const stream = makeStream("dlq-wrongtype");
     let calls = 0;
-    const instance = broker();
+    const errors: string[] = [];
+    const instance = new Broker({
+      settings,
+      logger: {
+        debug: () => {},
+        info: () => {},
+        warn: () => {},
+        error: (message) => {
+          errors.push(message);
+        },
+      },
+    });
     instance.subscribe(
       stream,
       () => {
@@ -416,7 +427,8 @@ integration("data plane integration", () => {
     try {
       await instance.publish(stream, { n: 1 });
       await waitUntil(() => calls >= 1);
-      // The append failed, but the message must stay pending instead of being acked away.
+      // The lane logs after the destination check rejects; that is the end of the failed move.
+      await waitUntil(() => errors.some((line) => line.includes("is not a stream")));
       expect(await pending(stream)).toBe(1);
       await expect(admin.xLen(keys.dlq(stream))).rejects.toThrow(/WRONGTYPE/);
     } finally {

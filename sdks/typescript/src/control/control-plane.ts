@@ -63,6 +63,48 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Wait for `promise`, or give up after `ms`. The timer never outlives the wait. */
+export async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * WATCH state belongs to the connection, and an `EXEC` clears every WATCH on it. Serialize the
+ * conditional state writes per connection so two applies cannot share one WATCH, and one EXEC
+ * cannot silently clear the other's.
+ */
+const stateWriteQueues = new WeakMap<RedisLike, Promise<unknown>>();
+
+async function serializeStateWrite<T>(client: RedisLike, action: () => Promise<T>): Promise<T> {
+  const previous = stateWriteQueues.get(client) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  stateWriteQueues.set(client, current);
+  try {
+    await previous;
+    return await action();
+  } finally {
+    release();
+    if (stateWriteQueues.get(client) === current) {
+      stateWriteQueues.delete(client);
+    }
+  }
+}
+
 /**
  * Record a directive id and write the desired state in one same-slot transaction, once.
  * Returns false when the id was already recorded.
@@ -83,24 +125,27 @@ export async function writeState(
   if (!isCluster(client) || sameSlot(dedup, key)) {
     const target =
       (!isCluster(client) ? client : await client.getNodeClientForKey?.(dedup)) ?? client;
-    if (target.watch !== undefined) {
-      await target.watch(dedup);
-      try {
-        if (Number(await target.exists(dedup)) > 0) {
+    const watch = target.watch;
+    if (watch !== undefined) {
+      return serializeStateWrite(target, async () => {
+        await watch.call(target, dedup);
+        try {
+          if (Number(await target.exists(dedup)) > 0) {
+            return false;
+          }
+          const transaction = target.multi();
+          transaction.set(dedup, "1", { EX: 60 });
+          transaction.hSet(key, fields);
+          await transaction.exec();
+          return true;
+        } catch {
+          // The watched key changed (another node applied the same directive) or the socket
+          // moved. Either way the directive's state is not ours to write.
           return false;
+        } finally {
+          await target.unwatch?.();
         }
-        const transaction = target.multi();
-        transaction.set(dedup, "1", { EX: 60 });
-        transaction.hSet(key, fields);
-        await transaction.exec();
-        return true;
-      } catch {
-        // The watched key changed (another node applied the same directive) or the socket
-        // moved. Either way the directive's state is not ours to write.
-        return false;
-      } finally {
-        await target.unwatch?.();
-      }
+      });
     }
   }
   const applied = await client.set(dedup, "1", { NX: true, EX: 60 });
@@ -182,7 +227,7 @@ export class ControlPlane {
       if (timeoutMs === undefined) {
         await this.listenerPromise;
       } else {
-        await Promise.race([this.listenerPromise, delay(timeoutMs)]);
+        await withTimeout(this.listenerPromise, timeoutMs);
       }
     }
     try {

@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { RedisLike, RedisMultiLike } from "../../src/clients.js";
 import { sameSlot } from "../../src/clients.js";
-import { writeState } from "../../src/control/control-plane.js";
+import { withTimeout, writeState } from "../../src/control/control-plane.js";
 
 interface Calls {
   main: string[];
@@ -66,6 +66,40 @@ function fakeCluster(calls: Calls, withNode = true): RedisLike {
   } as unknown as RedisLike;
 }
 
+function stateNode(dedupKeys: Set<string>): RedisLike {
+  const transaction = (): RedisMultiLike => {
+    const queued: Array<() => void> = [];
+    const tx: RedisMultiLike = {
+      set(key: string) {
+        queued.push(() => dedupKeys.add(key));
+        return tx;
+      },
+      hSet: () => tx,
+      exec: async () => {
+        for (const run of queued) {
+          run();
+        }
+        return ["OK", 1];
+      },
+      xAdd: () => tx,
+      xAck: () => tx,
+      xDel: () => tx,
+      execAsPipeline: async () => [],
+    };
+    return tx;
+  };
+  return {
+    watch: async () => {},
+    unwatch: async () => {},
+    exists: async (key: string) => {
+      // Both callers can reach this check before either transaction without serialization.
+      await Promise.resolve();
+      return dedupKeys.has(key) ? 1 : 0;
+    },
+    multi: transaction,
+  } as unknown as RedisLike;
+}
+
 describe("control-plane state write", () => {
   it("commits dedup and state through the slot's node on a cluster", async () => {
     const calls: Calls = { main: [], node: [] };
@@ -112,5 +146,58 @@ describe("control-plane state write", () => {
     const client = fakeCluster(calls, false);
     expect(await writeState(client, "rk:{:}:dedup:dir-1", "rk:{:}:state:global", {})).toBe(true);
     expect(calls.main).toEqual(["set rk:{:}:dedup:dir-1", "hSet rk:{:}:state:global"]);
+  });
+
+  it("serializes concurrent conditional writes on a standalone client", async () => {
+    const recorded = new Set<string>();
+    const client = stateNode(recorded);
+
+    const results = await Promise.all([
+      writeState(client, "rillkit:dedup:dir-1", "rillkit:state:global", { state: "PAUSED" }),
+      writeState(client, "rillkit:dedup:dir-1", "rillkit:state:global", { state: "PAUSED" }),
+    ]);
+
+    // Without serialization both EXISTS checks see no marker and both report APPLIED.
+    expect(results.sort()).toEqual([false, true]);
+  });
+
+  it("serializes concurrent conditional writes on a cluster node", async () => {
+    const recorded = new Set<string>();
+    const node = stateNode(recorded);
+    const client = {
+      slots: [],
+      getNodeClientForKey: async () => node,
+    } as unknown as RedisLike;
+
+    const results = await Promise.all([
+      writeState(client, "rk:{:}:dedup:dir-1", "rk:{:}:state:global", { state: "PAUSED" }),
+      writeState(client, "rk:{:}:dedup:dir-1", "rk:{:}:state:global", { state: "PAUSED" }),
+    ]);
+
+    expect(results.sort()).toEqual([false, true]);
+  });
+});
+
+describe("control-plane shutdown wait", () => {
+  it("clears the timer when the listener finishes first", async () => {
+    vi.useFakeTimers();
+    try {
+      await expect(withTimeout(Promise.resolve("done"), 10_000)).resolves.toBe("done");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resolves when the timeout wins and leaves no timer", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = withTimeout(new Promise(() => {}), 50);
+      await vi.advanceTimersByTimeAsync(50);
+      await expect(pending).resolves.toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
