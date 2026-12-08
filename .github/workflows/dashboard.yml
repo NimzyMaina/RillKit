@@ -6,15 +6,42 @@ on:
   push:
     branches: [main]
     paths: ["dashboard/**", ".github/workflows/dashboard.yml"]
+  # No path filter here: the workflow must start on every pull request so the required `build`
+  # check is reported. The `changes` job decides whether the dashboard job actually runs.
   pull_request:
-    paths: ["dashboard/**", ".github/workflows/dashboard.yml"]
 
 defaults:
   run:
     working-directory: dashboard
 
 jobs:
+  changes:
+    # A workflow skipped by path filters leaves its required checks pending; a job skipped by
+    # its own condition reports success. Keep the decision inside the run.
+    runs-on: ubuntu-latest
+    outputs:
+      dashboard: ${{ steps.filter.outputs.dashboard }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: filter
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "dashboard=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git -C "$GITHUB_WORKSPACE" fetch origin "${{ github.base_ref }}" --no-tags \
+            && git -C "$GITHUB_WORKSPACE" diff --quiet "origin/${{ github.base_ref }}...HEAD" -- \
+              dashboard .github/workflows/dashboard.yml; then
+            echo "dashboard=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "dashboard=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: changes
+    if: needs.changes.outputs.dashboard == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
