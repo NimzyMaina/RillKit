@@ -1,0 +1,68 @@
+{
+  "name": "rillkit",
+  "version": "0.1.0",
+  "description": "Publish and consume Redis and Valkey streams: consumer groups, retries, DLQ, ack policies and middleware.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "sideEffects": false,
+  "keywords": [
+    "redis",
+    "valkey",
+    "streams",
+    "consumer-group",
+    "queue",
+    "messaging",
+    "worker"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NimzyMaina/RillKit.git",
+    "directory": "sdks/typescript"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome check src tests scripts",
+    "format": "biome check --write src tests scripts",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:conformance": "vitest run tests/conformance",
+    "test:watch": "vitest",
+    "spike:client": "node scripts/client-spike.mjs",
+    "spike:cluster": "node scripts/cluster-spike.mjs"
+  },
+  "dependencies": {
+    "redis": "^6.4.0"
+  },
+  "peerDependencies": {
+    "ws": "^8.18.0"
+  },
+  "peerDependenciesMeta": {
+    "ws": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
