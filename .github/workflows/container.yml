@@ -32,6 +32,8 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # A hung QEMU build or cache export should fail and be retried, not occupy a runner for hours.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
