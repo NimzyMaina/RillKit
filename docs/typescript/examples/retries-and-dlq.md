@@ -20,13 +20,13 @@ broker.subscribe(
   { maxRetries: 1, claimIdleMs: 100, blockMs: 50 },
 );
 
+await broker.start();
 await broker.publish(jobs, { id: "ok", fail: false });
 await broker.publish(jobs, { id: "bad", fail: true });
-await broker.start();
 await new Promise((resolve) => setTimeout(resolve, 1200));
-await broker.stop();
 
 console.log("dlq", await broker.replayDlq(jobs));
+await broker.stop();
 ```
 
 The failing job runs twice, then moves to `jobs-dlq` with `x-error`, `x-original-id`,

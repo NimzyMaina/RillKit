@@ -27,7 +27,12 @@ import { Broker } from "rillkit";
 
 const broker = Broker.fromEnv();
 
-await broker.publish("orders", { id: 1, total: 42.5 });
+await broker.start();
+try {
+  await broker.publish("orders", { id: 1, total: 42.5 });
+} finally {
+  await broker.stop();
+}
 ```
 
 </template>
@@ -123,8 +128,8 @@ await r.xGroupCreate("orders", "workers", "0", { MKSTREAM: true });
 
 while (true) {
   const streams = await r.xReadGroup("workers", "web1", [{ key: "orders", id: ">" }], {
-    count: 10,
-    block: 5000,
+    COUNT: 10,
+    BLOCK: 5000,
   });
   for (const stream of streams ?? []) {
     for (const entry of stream.messages) {

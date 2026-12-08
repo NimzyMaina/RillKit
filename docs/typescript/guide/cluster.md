@@ -35,7 +35,9 @@ const broker = new Broker({
 
 A tenant or key prefix in `Settings` implies this layout; it is also the default on a cluster.
 Then the DLQ move and replay can be one transaction. Without a shared slot, the library uses the
-safe ordered fallback: add first, acknowledge or delete second.
+safe ordered fallback: add first, acknowledge or delete second. Before a transaction the
+destination is checked with `XLEN`, because Redis runs every `MULTI` command even when one fails;
+a destination of the wrong type raises instead of letting the paired `XACK`/`XDEL` lose the entry.
 
 ## Connections
 

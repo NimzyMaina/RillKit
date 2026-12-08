@@ -23,8 +23,8 @@ broker.subscribe(
   { blockMs: 50, claimIdleMs: 50 },
 );
 
-await broker.publish(raw, { text: '{"id":1}' });
 await broker.start();
+await broker.publish(raw, { text: '{"id":1}' });
 await new Promise((resolve) => setTimeout(resolve, 500));
 await broker.stop();
 ```

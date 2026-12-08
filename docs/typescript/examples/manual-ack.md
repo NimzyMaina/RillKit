@@ -21,8 +21,8 @@ broker.subscribe(
   { ackPolicy: AckPolicy.MANUAL, claimIdleMs: 100, blockMs: 50 },
 );
 
-await broker.publish(tasks, { id: "a" });
 await broker.start();
+await broker.publish(tasks, { id: "a" });
 await new Promise((resolve) => setTimeout(resolve, 500));
 await broker.stop();
 ```

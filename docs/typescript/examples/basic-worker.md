@@ -19,6 +19,7 @@ broker.subscribe(
   { blockMs: 1000 },
 );
 
+await broker.start();
 await broker.publish(orders, { id: 1, total: 49.5 });
 await broker.publish(orders, { id: 2, total: 12 });
 await broker.run();

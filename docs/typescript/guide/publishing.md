@@ -8,11 +8,14 @@ import { Broker, Stream } from "rillkit";
 const broker = Broker.fromEnv();
 const orders = new Stream<{ id: number; total: number }>("orders");
 
+await broker.start();
 const id = await broker.publish(orders, { id: 1, total: 42.5 });
 ```
 
-`publish` returns the stream entry id. Failures throw `PublishError`; they are never retried
-silently. A `Stream` can carry a default `maxlen`; `publish` can override it.
+`start()` opens the connection (and is what `run()` calls for you); call `broker.stop()` when the
+publisher is done so the process can exit. `publish` returns the stream entry id. Failures throw
+`PublishError`; they are never retried silently. A `Stream` can carry a default `maxlen`;
+`publish` can override it.
 
 ```ts
 await broker.publish(orders, { id: 2, total: 10 }, { maxlen: 100_000 });

@@ -42,14 +42,16 @@ broker.subscribe(
   { blockMs: 1000 },
 );
 
+await broker.start(); // opens the connection and creates the group
 await broker.publish(orders, { id: 1, total: 49.5 });
 await broker.publish(orders, { id: 2, total: 12 });
 await broker.run(); // resolves on SIGINT/SIGTERM or broker.stop()
 ```
 
 `broker.run()` is the process entry point: it starts the consumers and returns after a clean
-shutdown. If you embed a worker in an application, use `await broker.start()` and
-`await broker.stop()` yourself.
+shutdown. `broker.start()` opens the connection; publishing before a `run()` needs it explicitly,
+since node-redis does not connect until then. If you embed a worker in an application, use
+`await broker.start()` and `await broker.stop()` yourself.
 
 ## Handler context
 

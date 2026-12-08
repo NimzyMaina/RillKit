@@ -50,8 +50,11 @@ const removed = await broker.purgeDlq(orders);
 ```
 
 Replay adds the entry to the stream and deletes it from the DLQ, in one transaction when both
-keys share a hash slot. Replay drops every `x-` field and keeps the body, traceparent and other
-headers. `data` can replace the payload before it is handled again.
+keys share a hash slot. Before the transaction RillKit checks that the destination is absent or a
+stream; a key of another type raises `ConfigurationError` and the DLQ entry stays in place, since
+Redis would otherwise run the `XDEL` even when the `XADD` fails. Replay drops every `x-` field and
+keeps the body, traceparent and other headers. `data` can replace the payload before it is handled
+again.
 
 If the keys are in different slots, the add happens first and the delete after: a failure can
 replay an entry twice but never loses it.
