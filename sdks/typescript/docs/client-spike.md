@@ -123,15 +123,22 @@ cluster ACL pass is still pending.
 Pub/Sub subscribers. A duplicated cluster client still needs live measurement: expect one
 connection per node per duplicate.
 
+## Integration coverage
+
+The Phase 1 integration suite (`tests/integration/data-plane.test.ts`, 18 tests) passes on Redis
+6.2.24, Redis 7.4.12, Valkey 8 (7.2.4), a Redis 7.4 cluster and a Valkey cluster. It covers
+publish, consume, retries, every ack policy, rejects, explicit nack, the DLQ, replay with
+replacement data, `MAXLEN`, lanes/`activeWorkers`, idle timeout, `NOGROUP` recovery,
+`Broker.run` shutdown and a trimmed pending entry (the Redis 6.2 `[null]` path).
+
 ## Remaining live checks
 
 - [ ] The tenant ACL rule on a cluster (including sharded Pub/Sub).
-- [ ] Valkey Cluster (the cluster spike ran Redis 7.4 only).
 - [ ] Connection counts for `concurrency: 1` and `2`, standalone and cluster, before and after
       a clean stop.
 - [ ] `active_workers` reads the registry under the tenant ACL.
-- [ ] `BUSYGROUP`/`NOGROUP` recovery paths.
-- [ ] `XADD` exact `MAXLEN` and `MAXLEN ~` with a configured limit.
+- [ ] `BUSYGROUP`/`NOGROUP` recovery paths under the tenant ACL.
+- [ ] `XADD` `MAXLEN ~` with a configured limit (exact `MAXLEN` is covered).
 
 ## Reproduction
 

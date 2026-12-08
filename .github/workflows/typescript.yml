@@ -78,3 +78,61 @@ jobs:
       - run: npm ci
       - run: npm run test:unit
       - run: npm run test:conformance
+
+  typescript-standalone:
+    name: TypeScript standalone (${{ matrix.backend }})
+    needs: typescript-changes
+    if: needs.typescript-changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: redis
+            image: redis:7
+          - backend: valkey
+            image: valkey/valkey:8
+    services:
+      server:
+        image: ${{ matrix.image }}
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "${{ matrix.backend }}-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    env:
+      REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - run: npm ci
+      - run: npm run test:integration
+
+  typescript-cluster:
+    name: TypeScript cluster (${{ matrix.backend }})
+    needs: typescript-changes
+    if: needs.typescript-changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [redis, valkey]
+    env:
+      RILLKIT_TEST_MODE: cluster
+      RILLKIT_TEST_CLUSTER_NODES: 127.0.0.1:7101
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - run: ../../scripts/test-cluster.sh ${{ matrix.backend }} 7101
+      - run: npm ci
+      - run: npm run test:integration
+      - if: always()
+        run: ../../scripts/test-cluster.sh stop ${{ matrix.backend }}

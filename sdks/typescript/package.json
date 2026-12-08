@@ -44,6 +44,7 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:conformance": "vitest run tests/conformance",
+    "test:integration": "vitest run tests/integration",
     "test:watch": "vitest",
     "spike:client": "node scripts/client-spike.mjs",
     "spike:cluster": "node scripts/cluster-spike.mjs"

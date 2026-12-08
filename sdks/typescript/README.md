@@ -4,9 +4,9 @@ Publish and consume Redis and Valkey streams with consumer groups, retries, a de
 ack policies and middleware. This package follows the shared [RillKit specification](../../spec)
 so workers in different languages can share streams, groups, DLQs and a control plane.
 
-> **Status: Phase 0 scaffold.** The data plane and control plane are being ported from
-> [`sdks/python`](../python). The package is not published yet and the API may change before
-> `0.1.0`.
+> **Status: Phase 1 core data plane.** Publish, consumer groups, ack policies, retries, DLQ,
+> replay, heartbeats and lifecycle are implemented against the shared spec. The control plane
+> and Relay are next. The package is not published yet and the API may change before `0.1.0`.
 
 ## Requirements
 
@@ -26,6 +26,20 @@ npm run lint
 npm run test:unit
 npm run test:conformance
 npm run build
+```
+
+Integration tests need a throwaway server:
+
+```bash
+docker run -d --rm --name rk-redis -p 6390:6379 redis:7
+REDIS_URL=redis://localhost:6390/15 npm run test:integration
+```
+
+The same suite runs on Valkey, Redis 6.2+ and a cluster:
+
+```bash
+REDIS_URL=redis://localhost:6391/15 npm run test:integration
+RILLKIT_TEST_MODE=cluster RILLKIT_TEST_CLUSTER_NODES=127.0.0.1:7101 npm run test:integration
 ```
 
 Live client checks need a throwaway server:
