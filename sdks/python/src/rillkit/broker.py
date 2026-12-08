@@ -8,7 +8,14 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from .ack import AckPolicy
-from .clients import CLIENT_ERRORS, RESPONSE_ERRORS, Client, is_cluster, run_together
+from .clients import (
+    CLIENT_ERRORS,
+    RESPONSE_ERRORS,
+    Client,
+    is_cluster,
+    require_stream,
+    run_together,
+)
 from .config import Control
 from .consumer import Subscriber, _text, replay_entry
 from .exceptions import ConfigurationError, PublishError
@@ -395,6 +402,7 @@ class Broker:
         rows: Any = self.client.xrange(dlq_key, count=count)
         for entry_id, raw in rows:
             fields: dict[Any, Any] = replay_entry({_text(k): _text(v) for k, v in raw.items()})
+            require_stream(self.client, stream_key, f"replay {entry_id} to {stream_key}")
             run_together(
                 self.client, [("xadd", (stream_key, fields)), ("xdel", (dlq_key, entry_id))]
             )
@@ -421,6 +429,7 @@ class Broker:
                                                    for k, v in rows[0][1].items()})
             if entry_id in data:
                 fields["data"] = data[entry_id]
+            require_stream(self.client, stream_key, f"replay {entry_id} to {stream_key}")
             run_together(
                 self.client, [("xadd", (stream_key, fields)), ("xdel", (dlq_key, entry_id))]
             )

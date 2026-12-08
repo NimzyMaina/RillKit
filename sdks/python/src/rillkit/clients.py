@@ -269,6 +269,22 @@ def same_slot(*keys: str) -> bool:
 Command = tuple[str, tuple[Any, ...]]
 
 
+def require_stream(client: Client, key: str, action: str) -> None:
+    """Refuse a DLQ destination that exists as another type before a transaction.
+
+    ``MULTI``/``EXEC`` runs every command even when one fails, so without this check a failed
+    ``XADD`` would still let the paired ``XACK``/``XDEL`` run and lose the entry. ``XLEN`` is
+    the type probe because it is already in the tenant ACL's ``+@stream`` rule: it returns 0
+    for a missing key and raises ``WRONGTYPE`` when the key holds something else.
+    """
+    try:
+        client.xlen(key)
+    except RESPONSE_ERRORS as e:
+        if "WRONGTYPE" in str(e):
+            raise ConfigurationError(f"cannot {action}: {key} exists but is not a stream") from e
+        raise
+
+
 def run_together(client: Client, commands: Sequence[Command]) -> list[Any]:
     """Run ``commands`` (method name, args) atomically where the keys allow it, else in order.
 
