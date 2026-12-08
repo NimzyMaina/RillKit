@@ -353,14 +353,21 @@ export class Broker {
     }
     await Promise.all(this.subscribers.map((subscriber) => subscriber.join(options.timeoutMs)));
     try {
-      await this.runHooks("onShutdown");
+      // The control listener owns a duplicate connection and its own intervals. Stop it while
+      // the main client is still open, so it can remove the node heartbeat, and before `quit()`
+      // so it cannot start reconnecting against a closed client.
+      await this.control?.stop(options.timeoutMs);
     } finally {
       try {
-        if (this.client.isOpen !== false) {
-          await this.client.quit();
-        }
+        await this.runHooks("onShutdown");
       } finally {
-        await this.runHooks("afterShutdown");
+        try {
+          if (this.client.isOpen !== false) {
+            await this.client.quit();
+          }
+        } finally {
+          await this.runHooks("afterShutdown");
+        }
       }
     }
   }

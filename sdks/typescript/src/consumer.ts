@@ -82,6 +82,23 @@ export function idleReadBlockMs(remainingS: number, blockMs: number, idleTimeout
   return Math.max(1, Math.min(blockMs, Math.trunc(capS * 1000)));
 }
 
+/**
+ * The `BLOCK` for one read: the control plane's poll override when it set one, else the
+ * subscription's `blockMs`, capped by the remaining idle window when `idleTimeout` is on.
+ */
+export function laneReadBlockMs(
+  desiredBlockMs: number | null,
+  blockMs: number,
+  remainingS: number | null,
+  idleTimeoutS: number | null,
+): number {
+  const block = desiredBlockMs ?? blockMs;
+  if (idleTimeoutS === null) {
+    return block;
+  }
+  return idleReadBlockMs(remainingS ?? idleTimeoutS, block, idleTimeoutS);
+}
+
 /** Cut text to `limit` Unicode code points, not UTF-16 units or bytes. */
 export function truncateCodePoints(text: string, limit = DLQ_ERROR_LIMIT): string {
   return Array.from(text).slice(0, limit).join("");
@@ -449,16 +466,18 @@ export class Subscriber<T = unknown> {
         }
         const count = desired?.batchSize ?? this.count;
         const [remaining, inFlight] = this.idleState();
-        let block = desired?.blockMs ?? this.blockMs;
-        if (this.idleTimeout !== null) {
-          if (idleExpired(remaining, inFlight)) {
-            if (await this.drainOrStop(client, consumer)) {
-              break;
-            }
-            continue;
+        if (this.idleTimeout !== null && idleExpired(remaining, inFlight)) {
+          if (await this.drainOrStop(client, consumer)) {
+            break;
           }
-          block = idleReadBlockMs(remaining ?? this.idleTimeout, this.blockMs, this.idleTimeout);
+          continue;
         }
+        const block = laneReadBlockMs(
+          desired?.blockMs ?? null,
+          this.blockMs,
+          remaining,
+          this.idleTimeout,
+        );
         try {
           const claimed = await this.claim(client, consumer, count);
           for (const message of claimed) {

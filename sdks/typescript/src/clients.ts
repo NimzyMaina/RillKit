@@ -2,6 +2,7 @@
 import { Buffer } from "node:buffer";
 
 import { createClient as createNodeClient, createCluster as createNodeCluster } from "redis";
+import { ConfigurationError } from "./exceptions.js";
 import { keySlot } from "./keys.js";
 import type { Settings } from "./settings.js";
 
@@ -56,6 +57,8 @@ export interface RedisLike {
   quit(): Promise<unknown>;
   disconnect(): void;
   duplicate(): RedisLike;
+  /** node-redis cluster clients: the connection that owns a key's slot. */
+  getNodeClientForKey?(key: string): Promise<RedisLike>;
   ping(): Promise<unknown>;
 
   xAdd(
@@ -295,6 +298,28 @@ export function trimOptions(
   };
 }
 
+/**
+ * Refuse a destination that exists as another type before a DLQ transaction. `MULTI` runs every
+ * command even when one fails, so without this check a failed `XADD` would still let the paired
+ * `XACK`/`XDEL` run and lose the entry. `XLEN` is the type probe because it is already in the
+ * tenant ACL's `+@stream` rule: it returns 0 for a missing key and raises `WRONGTYPE` otherwise.
+ */
+async function requireStreamDestination(
+  client: RedisLike,
+  key: string,
+  action: string,
+): Promise<void> {
+  try {
+    await client.xLen(key);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/WRONGTYPE/i.test(message)) {
+      throw new ConfigurationError(`cannot ${action}: ${key} exists but is not a stream`);
+    }
+    throw error;
+  }
+}
+
 /** Move one entry to the DLQ, atomically when the keys share a slot. */
 export async function moveToDlq(
   client: RedisLike,
@@ -304,6 +329,8 @@ export async function moveToDlq(
   dlqKey: string,
   fields: Record<string, string>,
 ): Promise<void> {
+  // Dead-lettering is exceptional, so one extra read is cheap next to losing the message.
+  await requireStreamDestination(client, dlqKey, `move message ${id} to ${dlqKey}`);
   if (!isCluster(client) || sameSlot(streamKey, dlqKey)) {
     const transaction = client.multi();
     transaction.xAdd(dlqKey, "*", fields);
@@ -323,6 +350,7 @@ export async function replayFromDlq(
   id: string,
   fields: Record<string, string>,
 ): Promise<void> {
+  await requireStreamDestination(client, streamKey, `replay ${id} to ${streamKey}`);
   if (!isCluster(client) || sameSlot(streamKey, dlqKey)) {
     const transaction = client.multi();
     transaction.xAdd(streamKey, "*", fields);

@@ -6,6 +6,7 @@ import {
   parseRangeReply,
   parseStringArray,
   type RedisLike,
+  sameSlot,
   toText,
 } from "../clients.js";
 import { type Control, defaultNodeId } from "../config.js";
@@ -60,6 +61,54 @@ function groupInfo(reply: unknown, group: string): { lag: number | null; pending
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Record a directive id and write the desired state in one same-slot transaction, once.
+ * Returns false when the id was already recorded.
+ *
+ * The keys share a slot outside a cluster and under `HashTagKeys`; there `WATCH` + `MULTI` +
+ * `EXEC` commit the dedup marker and the state together, so a crash between them cannot make a
+ * peer answer `DUPLICATE` for state that was never stored. A cluster client has no `WATCH` of
+ * its own, so the node that owns the slot runs the transaction. With `PlainKeys` on a cluster
+ * the keys cannot share a transaction; the ordered fallback is safe because writing the same
+ * desired state twice changes nothing.
+ */
+export async function writeState(
+  client: RedisLike,
+  dedup: string,
+  key: string,
+  fields: Record<string, string>,
+): Promise<boolean> {
+  if (!isCluster(client) || sameSlot(dedup, key)) {
+    const target =
+      (!isCluster(client) ? client : await client.getNodeClientForKey?.(dedup)) ?? client;
+    if (target.watch !== undefined) {
+      await target.watch(dedup);
+      try {
+        if (Number(await target.exists(dedup)) > 0) {
+          return false;
+        }
+        const transaction = target.multi();
+        transaction.set(dedup, "1", { EX: 60 });
+        transaction.hSet(key, fields);
+        await transaction.exec();
+        return true;
+      } catch {
+        // The watched key changed (another node applied the same directive) or the socket
+        // moved. Either way the directive's state is not ours to write.
+        return false;
+      } finally {
+        await target.unwatch?.();
+      }
+    }
+  }
+  const applied = await client.set(dedup, "1", { NX: true, EX: 60 });
+  if (applied === null) {
+    return false;
+  }
+  await client.hSet(key, fields);
+  return true;
 }
 
 interface ControlSubscription {
@@ -554,6 +603,10 @@ export class ControlPlane {
       });
     }
 
+    // The ACK describes the targeted subscription when the directive names one (spec 5.3), so
+    // every status after planning carries the plan's target, not just the final APPLIED.
+    const target = "action" in plan ? { stream: plan.stream, group: plan.group } : plan.target;
+
     try {
       if ("action" in plan) {
         const applied = await this.client.set(this.keys.dedup(directiveId ?? ""), "1", {
@@ -561,10 +614,10 @@ export class ControlPlane {
           EX: 60,
         });
         if (applied === null) {
-          return this.ack(directiveId, "DUPLICATE");
+          return this.ack(directiveId, "DUPLICATE", { target });
         }
         const result = await this.act(plan);
-        return this.ack(directiveId, "APPLIED", { result });
+        return this.ack(directiveId, "APPLIED", { result, target });
       }
 
       const fields = {
@@ -572,49 +625,24 @@ export class ControlPlane {
         directive_id: directiveId ?? "",
         updated_at: String(Date.now()),
       };
-      const applied = await this.writeState(this.keys.dedup(directiveId ?? ""), plan.key, fields);
+      const applied = await writeState(
+        this.client,
+        this.keys.dedup(directiveId ?? ""),
+        plan.key,
+        fields,
+      );
       if (!applied) {
-        return this.ack(directiveId, "DUPLICATE");
+        return this.ack(directiveId, "DUPLICATE", { target });
       }
       await this.publish(plan.channel, JSON.stringify({ directive_id: directiveId }));
       await this.hydrate();
-      return this.ack(directiveId, "APPLIED", { target: plan.target });
+      return this.ack(directiveId, "APPLIED", { target });
     } catch (error) {
       return this.ack(directiveId, "FAILED", {
         error: error instanceof Error ? error.message : String(error),
+        target,
       });
     }
-  }
-
-  private async writeState(
-    dedup: string,
-    key: string,
-    fields: Record<string, string>,
-  ): Promise<boolean> {
-    if (!isCluster(this.client) && this.client.watch !== undefined) {
-      await this.client.watch(dedup);
-      try {
-        if (Number(await this.client.exists(dedup)) > 0) {
-          return false;
-        }
-        const transaction = this.client.multi();
-        transaction.set(dedup, "1", { EX: 60 });
-        transaction.hSet(key, fields);
-        await transaction.exec();
-        return true;
-      } catch {
-        return false;
-      } finally {
-        await this.client.unwatch?.();
-      }
-    }
-    const applied = await this.client.set(dedup, "1", { NX: true, EX: 60 });
-    if (applied === null) {
-      return false;
-    }
-    // The ordered fallback is safe because writing the same state twice is idempotent.
-    await this.client.hSet(key, fields);
-    return true;
   }
 
   private async act(plan: ActionPlan): Promise<Record<string, unknown>> {

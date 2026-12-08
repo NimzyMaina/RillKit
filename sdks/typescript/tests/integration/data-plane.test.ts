@@ -381,6 +381,49 @@ integration("data plane integration", () => {
     }
   });
 
+  it("keeps the DLQ entry when the stream key holds another type", async () => {
+    const stream = makeStream("replay-wrongtype");
+    const instance = broker();
+    await instance.start();
+    try {
+      const dlqId = await admin.xAdd(keys.dlq(stream), "*", { data: "{}" });
+      await admin.set(keys.stream(stream), "not-a-stream");
+
+      await expect(instance.replayDlq(stream)).rejects.toThrow(/not a stream/);
+
+      const entries = parseRangeReply(await admin.xRange(keys.dlq(stream), "-", "+"));
+      expect(entries.map((entry) => entry.id)).toEqual([dlqId]);
+      await expect(admin.xLen(keys.stream(stream))).rejects.toThrow(/WRONGTYPE/);
+    } finally {
+      await instance.stop({ timeoutMs: 2000 });
+    }
+  });
+
+  it("keeps a message pending when the DLQ key holds another type", async () => {
+    const stream = makeStream("dlq-wrongtype");
+    let calls = 0;
+    const instance = broker();
+    instance.subscribe(
+      stream,
+      () => {
+        calls += 1;
+        throw new Error("boom");
+      },
+      { maxRetries: 0, claimIdleMs: 100, blockMs: 50 },
+    );
+    await admin.set(keys.dlq(stream), "not-a-stream");
+    await instance.start();
+    try {
+      await instance.publish(stream, { n: 1 });
+      await waitUntil(() => calls >= 1);
+      // The append failed, but the message must stay pending instead of being acked away.
+      expect(await pending(stream)).toBe(1);
+      await expect(admin.xLen(keys.dlq(stream))).rejects.toThrow(/WRONGTYPE/);
+    } finally {
+      await instance.stop({ timeoutMs: 2000 });
+    }
+  });
+
   it("publishes a batch and applies MAXLEN exactly", async () => {
     const stream = makeStream("many");
     const instance = broker();

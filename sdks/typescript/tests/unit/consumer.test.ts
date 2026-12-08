@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { entrySize, replayEntry, truncateCodePoints } from "../../src/consumer.js";
+import { entrySize, laneReadBlockMs, replayEntry, truncateCodePoints } from "../../src/consumer.js";
 
 describe("data-plane helpers", () => {
   it("counts entry bytes as UTF-8", () => {
@@ -18,5 +18,30 @@ describe("data-plane helpers", () => {
       data: "{}",
       traceparent: "x",
     });
+  });
+});
+
+describe("lane read block", () => {
+  it("uses the control plane's poll override", () => {
+    expect(laneReadBlockMs(100, 5000, null, null)).toBe(100);
+  });
+
+  it("keeps the override when the idle window is long", () => {
+    // A stale bug clamped against the subscription's block here, so the read blocked 5 s
+    // instead of the 100 ms the control plane asked for.
+    expect(laneReadBlockMs(100, 5000, 30, 30)).toBe(100);
+  });
+
+  it("caps the override by a shorter idle window", () => {
+    expect(laneReadBlockMs(100, 5000, 0.05, 30)).toBe(50);
+  });
+
+  it("falls back to blockMs without an override", () => {
+    expect(laneReadBlockMs(null, 5000, null, null)).toBe(5000);
+    expect(laneReadBlockMs(null, 5000, 30, 30)).toBe(5000);
+  });
+
+  it("never returns zero while idleTimeout is on", () => {
+    expect(laneReadBlockMs(0, 5000, 0.0001, 30)).toBe(1);
   });
 });

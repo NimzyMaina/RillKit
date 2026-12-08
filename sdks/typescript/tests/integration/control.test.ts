@@ -107,6 +107,8 @@ integration("valkey control integration", () => {
       "dir-draining",
       "dir-running",
       "dir-replay",
+      "dir-target-pause",
+      "dir-target-replay",
     ]) {
       await admin.del(keys.dedup(id));
     }
@@ -134,6 +136,66 @@ integration("valkey control integration", () => {
       expect(Number(await admin.exists(keys.nodes()))).toBe(0);
     } finally {
       await instance.stop({ timeoutMs: 2000 });
+    }
+  });
+
+  it("removes the node heartbeat from Redis when the broker stops", async () => {
+    const instance = broker(valkeyControl("stop-node"));
+    await instance.start();
+    try {
+      expect(Number(await admin.exists(keys.node("stop-node")))).toBe(1);
+    } finally {
+      await instance.stop({ timeoutMs: 2000 });
+    }
+    expect(Number(await admin.exists(keys.node("stop-node")))).toBe(0);
+    const members = (await admin.zRangeByScore(keys.nodes(), "-inf", "+inf")) as string[];
+    expect(members).not.toContain("stop-node");
+  });
+
+  it("acks a stream-scoped directive with that subscription's state", async () => {
+    const stream = makeStream("control-target");
+    const worker = broker(valkeyControl("worker-1"));
+    const subscriber = worker.subscribe(stream, () => {}, { blockMs: 50, claimIdleMs: 50 });
+    await worker.start();
+    try {
+      const control = worker.control;
+      expect(control).toBeDefined();
+      if (!control) {
+        throw new Error("worker has no control plane");
+      }
+      const target = { stream: stream.name, group: "g" };
+      const pause = await control.apply({
+        directive_id: "dir-target-pause",
+        cmd: "SET_STATE",
+        scope: "stream",
+        target,
+        params: { state: "PAUSED" },
+      });
+      expect((pause.current_state as { state: string }).state).toBe("PAUSED");
+      await waitUntil(() => worker.control?.desired(subscriber).state === "PAUSED");
+
+      // The node is still RUNNING globally; only this subscription is paused.
+      const replay = await control.apply({
+        directive_id: "dir-target-replay",
+        cmd: "EXECUTE_REPLAY",
+        scope: "global",
+        target,
+        params: { count: 1 },
+      });
+      expect(replay.status).toBe("APPLIED");
+      expect((replay.current_state as { state: string }).state).toBe("PAUSED");
+
+      const duplicate = await control.apply({
+        directive_id: "dir-target-pause",
+        cmd: "SET_STATE",
+        scope: "stream",
+        target,
+        params: { state: "PAUSED" },
+      });
+      expect(duplicate.status).toBe("DUPLICATE");
+      expect((duplicate.current_state as { state: string }).state).toBe("PAUSED");
+    } finally {
+      await worker.stop({ timeoutMs: 5000 });
     }
   });
 
