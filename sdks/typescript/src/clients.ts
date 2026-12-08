@@ -39,6 +39,8 @@ export interface RedisMultiLike {
   ): RedisMultiLike;
   xAck(key: string, group: string, id: string): RedisMultiLike;
   xDel(key: string, id: string | string[]): RedisMultiLike;
+  set(key: string, value: string, options?: { EX?: number }): RedisMultiLike;
+  hSet(key: string, value: Record<string, string>): RedisMultiLike;
   exec(): Promise<unknown>;
   execAsPipeline(): Promise<unknown>;
 }
@@ -49,6 +51,7 @@ export interface RedisMultiLike {
  */
 export interface RedisLike {
   isOpen?: boolean;
+  on?(event: "error", listener: (error: unknown) => void): void;
   connect(): Promise<unknown>;
   quit(): Promise<unknown>;
   disconnect(): void;
@@ -103,7 +106,7 @@ export interface RedisLike {
   zRemRangeByScore(key: string, min: string | number, max: string | number): Promise<unknown>;
   zRangeByScore(key: string, min: string | number, max: string | number): Promise<unknown>;
 
-  set(key: string, value: string, options?: { EX?: number }): Promise<unknown>;
+  set(key: string, value: string, options?: { EX?: number; NX?: boolean }): Promise<unknown>;
   exists(key: string): Promise<unknown>;
   del(key: string | string[]): Promise<unknown>;
   expire(key: string, seconds: number): Promise<unknown>;
@@ -111,6 +114,16 @@ export interface RedisLike {
   hSet(key: string, value: Record<string, string>): Promise<unknown>;
   publish(channel: string, message: string): Promise<unknown>;
   sPublish?(channel: string, message: string): Promise<unknown>;
+  subscribe?(
+    channels: string | string[],
+    listener: (message: string, channel: string) => void,
+  ): Promise<unknown>;
+  sSubscribe?(
+    channels: string | string[],
+    listener: (message: string, channel: string) => void,
+  ): Promise<unknown>;
+  watch?(key: string): Promise<unknown>;
+  unwatch?(): Promise<unknown>;
 
   multi(): RedisMultiLike;
 }

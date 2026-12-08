@@ -8,7 +8,9 @@ import {
   trimOptions,
   type XAddOptions,
 } from "./clients.js";
+import { Control } from "./config.js";
 import { type Handler, replayEntry, type SubscribeOptions, Subscriber } from "./consumer.js";
+import type { ControlPlane } from "./control/control-plane.js";
 import { ConfigurationError, PublishError } from "./exceptions.js";
 import { HashTagKeys, type KeyBuilder, PlainKeys } from "./keys.js";
 import { createLogger, type Logger } from "./logger.js";
@@ -25,6 +27,7 @@ export interface BrokerOptions {
   middlewares?: Middleware[];
   keys?: KeyBuilder;
   logger?: Logger;
+  control?: Control;
 }
 
 export interface PublishOptions {
@@ -62,6 +65,8 @@ export class Broker {
   readonly client: RedisLike;
   readonly keys: KeyBuilder;
   readonly logger: Logger;
+  readonly controlSettings: Control;
+  control: ControlPlane | undefined;
   readonly middleware: Middleware[] = [];
   readonly subscribers: Array<Subscriber<unknown>> = [];
 
@@ -93,13 +98,25 @@ export class Broker {
           ? new HashTagKeys()
           : new PlainKeys());
     this.logger = options.logger ?? createLogger();
+    this.client.on?.("error", (error) => {
+      this.logger.error(
+        `redis client error: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+    this.controlSettings = options.control ?? Control.fromEnv();
     for (const middleware of options.middlewares ?? []) {
       this.use(middleware);
     }
   }
 
   static fromEnv(options: FromEnvOptions & BrokerOptions = {}): Broker {
-    const { prefix, config, settings: explicitSettings, ...rest } = options;
+    const {
+      prefix,
+      config,
+      settings: explicitSettings,
+      control: explicitControl,
+      ...rest
+    } = options;
     const overrides: SettingsOptions = {};
     if (rest.url !== undefined) {
       overrides.url = rest.url;
@@ -111,7 +128,8 @@ export class Broker {
         ...(config !== undefined ? { config } : {}),
         ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
       });
-    return new Broker({ ...rest, settings });
+    const control = explicitControl ?? Control.fromEnv(config === undefined ? {} : { config });
+    return new Broker({ ...rest, settings, control });
   }
 
   get signal(): AbortSignal {
@@ -291,8 +309,21 @@ export class Broker {
     for (const subscriber of this.subscribers) {
       await subscriber.setup();
     }
+    if (this.controlSettings.enabled) {
+      if (this.controlSettings.mode === "relay") {
+        throw new ConfigurationError(
+          'control mode "relay" is not available yet; use mode "valkey"',
+        );
+      }
+      const { ControlPlane } = await import("./control/control-plane.js");
+      this.control = new ControlPlane(this, this.controlSettings);
+      await this.control.hydrate();
+    }
     for (const subscriber of this.subscribers) {
       await subscriber.start();
+    }
+    if (this.control) {
+      await this.control.start();
     }
     await this.runHooks("afterStartup");
   }

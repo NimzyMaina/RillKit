@@ -132,10 +132,15 @@ policy, rejects, explicit nack, the DLQ, replay with replacement data, `MAXLEN`,
 recovery, `Broker.run` shutdown, a trimmed pending entry (the Redis 6.2 `[null]` path),
 `Idempotent`, trace propagation and optional Standard Schema validation.
 
-The tenant ACL suite adds two tests: a full worker as the documented tenant user (including
-heartbeats, retries, DLQ, `activeWorkers` and replay) and a check that another tenant's keys are
-unreadable. It passes on standalone and cluster, Redis and Valkey. ACL tests need Redis 7+ or
-Valkey 8 because the rule includes sharded Pub/Sub commands.
+The tenant ACL suite adds three tests: a full worker as the documented tenant user (including
+heartbeats, retries, DLQ, `activeWorkers` and replay), a managed control-plane worker under the
+same rule, and a check that another tenant's keys are unreadable. It passes on standalone and
+cluster, Redis and Valkey. ACL tests need Redis 7+ or Valkey 8 because the rule includes sharded
+Pub/Sub commands.
+
+The control-plane suite adds two tests: control-off writes no state/node keys, and a `valkey`
+worker obeys pause/resume, concurrency, polling, maintenance and draining directives from a
+second control client, with heartbeats, telemetry and duplicate-directive ACKs.
 
 The Python interop suite (3 tests) passes on standalone and cluster: TypeScript publishes and
 Python consumes, Python publishes and TypeScript consumes, and Python writes a DLQ entry that

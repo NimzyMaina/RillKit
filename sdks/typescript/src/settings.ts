@@ -1,6 +1,7 @@
 import { inspect } from "node:util";
 
 import { createClient, type RedisLike } from "./clients.js";
+import { configPath, loadConfig } from "./config.js";
 import { ConfigurationError } from "./exceptions.js";
 import {
   HashTagKeys,
@@ -109,6 +110,41 @@ function envBool(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.toLowerCase());
 }
 
+function fileNumber(value: unknown, name: string, fallback: number): number {
+  if (value === undefined || value === null || value === "") {
+    return fallback;
+  }
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 0) {
+    throw new ConfigurationError(`${name} must be a non-negative integer`);
+  }
+  return number;
+}
+
+function fileBool(value: unknown): boolean {
+  if (typeof value === "boolean") {
+    return value;
+  }
+  return typeof value === "string" && ["1", "true", "yes", "on"].includes(value.toLowerCase());
+}
+
+function fileString(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+function fileNodes(value: unknown): Array<string | [string, number]> {
+  if (Array.isArray(value)) {
+    return value as Array<string | [string, number]>;
+  }
+  if (typeof value === "string") {
+    return value
+      .split(",")
+      .map((node) => node.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
 export class Settings {
   readonly url: string | null;
   readonly host: string;
@@ -199,32 +235,35 @@ export class Settings {
   }
 
   static fromEnv(options: FromEnvOptions = {}): Settings {
-    const config = options.config ?? process.env.RILLKIT_CONFIG;
-    if (config) {
-      throw new ConfigurationError(
-        "config files are not supported yet; set RILLKIT_* or REDIS_* environment variables. Config-file support arrives in 0.2.0.",
-      );
-    }
+    const path = configPath(options.config);
+    const loaded = path === null ? {} : loadConfig(path);
+    const file = { ...(loaded.connection ?? {}), ...(loaded.keys ?? {}) };
     const prefix = options.prefix ?? "REDIS_";
-    const url = envValue(prefix, "URL") ?? null;
-    const clusterNodesText = envValue(prefix, "CLUSTER_NODES") ?? "";
+    const value = (name: string): string | undefined => envValue(prefix, name);
+    const clusterNodesText = value("CLUSTER_NODES");
     const values: SettingsOptions = {
-      url,
-      host: envValue(prefix, "HOST") ?? "localhost",
-      port: envInt(envValue(prefix, "PORT"), "port", 6379),
-      db: envInt(envValue(prefix, "DB"), "db", 0),
-      username: envValue(prefix, "USERNAME") ?? null,
-      password: envValue(prefix, "PASSWORD") ?? null,
-      ssl: envBool(envValue(prefix, "SSL")),
-      backend: envValue(prefix, "BACKEND") ?? "redis",
-      mode: envValue(prefix, "MODE") ?? "standalone",
-      clusterNodes: clusterNodesText
-        .split(",")
-        .map((node) => node.trim())
-        .filter(Boolean),
-      keyLayout: envValue(prefix, "KEY_LAYOUT") ?? null,
-      keyPrefix: envValue(prefix, "KEY_PREFIX") ?? null,
-      tenant: envValue(prefix, "TENANT") ?? null,
+      url: value("URL") ?? fileString(file.url) ?? null,
+      host: value("HOST") ?? fileString(file.host) ?? "localhost",
+      port:
+        value("PORT") === undefined
+          ? fileNumber(file.port, "port", 6379)
+          : envInt(value("PORT"), "port", 6379),
+      db: value("DB") === undefined ? fileNumber(file.db, "db", 0) : envInt(value("DB"), "db", 0),
+      username: value("USERNAME") ?? fileString(file.username) ?? null,
+      password: value("PASSWORD") ?? fileString(file.password) ?? null,
+      ssl: value("SSL") === undefined ? fileBool(file.ssl) : envBool(value("SSL")),
+      backend: value("BACKEND") ?? fileString(file.backend) ?? "redis",
+      mode: value("MODE") ?? fileString(file.mode) ?? "standalone",
+      clusterNodes:
+        clusterNodesText === undefined
+          ? fileNodes(file.clusterNodes)
+          : clusterNodesText
+              .split(",")
+              .map((node) => node.trim())
+              .filter(Boolean),
+      keyLayout: value("KEY_LAYOUT") ?? fileString(file.keyLayout) ?? null,
+      keyPrefix: value("KEY_PREFIX") ?? fileString(file.keyPrefix) ?? null,
+      tenant: value("TENANT") ?? fileString(file.tenant) ?? null,
     };
     return new Settings({ ...values, ...options.overrides });
   }

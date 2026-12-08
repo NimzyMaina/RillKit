@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createClient, createCluster } from "redis";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { Broker, HashTagKeys, type Logger, Settings, Stream } from "../../src/index.js";
+import { Broker, Control, HashTagKeys, type Logger, Settings, Stream } from "../../src/index.js";
 
 // The tenant rule includes sharded Pub/Sub commands, so this suite needs Redis 7+ or Valkey 8.
 // The data-plane suite still runs on Redis 6.2.
@@ -243,6 +243,74 @@ integration("tenant ACL integration", () => {
     } finally {
       await replayer.stop({ timeoutMs: 5000 });
     }
+  });
+
+  it("runs a managed worker as a tenant ACL user", async () => {
+    const { tenant, user, password } = await makeTenant();
+    const settings = workerSettings(user, password, tenant);
+    const keys = new HashTagKeys({ prefix: PREFIX, tenant });
+    const orders = new Stream("orders", { group: "billing" });
+    const streamKey = keys.stream(orders);
+    const dlqKey = keys.dlq(orders);
+    const registryKey = keys.consumers(orders, "billing");
+    const globalState = keys.stateGlobal();
+    const nodeState = keys.stateNode("acl-worker");
+    const adminState = keys.stateNode("acl-admin");
+    const nodes = keys.nodes();
+    const dedup = keys.dedup("acl-concurrency");
+    for (const key of [
+      streamKey,
+      dlqKey,
+      registryKey,
+      globalState,
+      nodeState,
+      adminState,
+      nodes,
+      dedup,
+    ]) {
+      cleanup.add(key);
+    }
+
+    const messages: string[] = [];
+    const logger: Logger = {
+      debug: () => {},
+      info: () => {},
+      warn: (message) => messages.push(message),
+      error: (message) => messages.push(message),
+    };
+    const control = (nodeId: string): Control =>
+      new Control({
+        mode: "valkey",
+        nodeId,
+        heartbeatInterval: 0.5,
+        refreshInterval: 0.5,
+      });
+    const worker = new Broker({ settings, logger, control: control("acl-worker") });
+    const adminBroker = new Broker({ settings, logger, control: control("acl-admin") });
+    const subscriber = worker.subscribe(orders, () => {}, { blockMs: 50, claimIdleMs: 50 });
+
+    await worker.start();
+    await adminBroker.start();
+    try {
+      const adminControl = adminBroker.control;
+      expect(adminControl).toBeDefined();
+      if (!adminControl) {
+        throw new Error("admin broker has no control plane");
+      }
+      const ack = await adminControl.apply({
+        directive_id: "acl-concurrency",
+        cmd: "SET_CONCURRENCY",
+        scope: "global",
+        params: { concurrency: 2 },
+      });
+      expect(ack.status).toBe("APPLIED");
+      await waitUntil(() => subscriber.laneCount === 2);
+      expect(await worker.control?.nodes()).toContain("acl-worker");
+    } finally {
+      await worker.stop({ timeoutMs: 5000 });
+      await adminBroker.stop({ timeoutMs: 5000 });
+    }
+    expect(messages.filter((message) => /noperm|permission/i.test(message))).toEqual([]);
   });
 
   it("cannot read another tenant's keys", async () => {

@@ -660,7 +660,13 @@ integration("data plane integration", () => {
         },
       },
     };
-    const stream = new Stream<{ id: number }>("schema", { group: "g", schema });
+    const stream = new Stream<{ id: number }>(`schema-${randomUUID()}`, {
+      group: "g",
+      schema,
+    });
+    cleanup.add(keys.stream(stream));
+    cleanup.add(keys.dlq(stream));
+    cleanup.add(keys.consumers(stream, "g"));
     const seen: number[] = [];
     const instance = broker();
     instance.subscribe(

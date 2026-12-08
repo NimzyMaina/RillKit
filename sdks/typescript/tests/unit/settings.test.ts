@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ConfigurationError, HashTagKeys, PlainKeys, Settings } from "../../src/index.js";
+import { ConfigurationError, Control, HashTagKeys, PlainKeys, Settings } from "../../src/index.js";
 import { redactUrl } from "../../src/settings.js";
 
 afterEach(() => {
@@ -34,9 +38,71 @@ describe("Settings", () => {
     expect(settings.keyLayout).toBe("hashtag");
   });
 
-  it("rejects a config file until 0.2.0", () => {
-    vi.stubEnv("RILLKIT_CONFIG", "/tmp/rillkit.toml");
-    expect(() => Settings.fromEnv()).toThrow(ConfigurationError);
+  it("loads a JSON config file and lets environment values win", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rillkit-config-"));
+    const path = join(dir, "config.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        connection: { host: "file-host", port: 6380 },
+        keys: { tenant: "t-42" },
+      }),
+    );
+    try {
+      vi.stubEnv("RILLKIT_HOST", "env-host");
+      const settings = Settings.fromEnv({ config: path });
+      expect(settings.host).toBe("env-host");
+      expect(settings.port).toBe(6380);
+      expect(settings.tenant).toBe("t-42");
+      expect(settings.keyBuilder()).toBeInstanceOf(HashTagKeys);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("loads TOML, control settings and secret references", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rillkit-config-"));
+    const path = join(dir, "config.toml");
+    writeFileSync(
+      path,
+      `[connection]
+host = "toml-host"
+password_env = "TEST_REDIS_PASSWORD"
+
+[keys]
+tenant = "t-42"
+
+[control]
+mode = "valkey"
+node_id = "node-1"
+`,
+    );
+    try {
+      vi.stubEnv("TEST_REDIS_PASSWORD", "from-env");
+      const settings = Settings.fromEnv({ config: path });
+      expect(settings.host).toBe("toml-host");
+      expect(settings.password).toBe("from-env");
+      const control = Control.fromEnv({ config: path });
+      expect(control.mode).toBe("valkey");
+      expect(control.nodeId).toBe("node-1");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects literal secrets and unknown config fields", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rillkit-config-"));
+    try {
+      const secret = join(dir, "secret.json");
+      writeFileSync(secret, JSON.stringify({ connection: { password: "literal" } }));
+      expect(() => Settings.fromEnv({ config: secret })).toThrow(ConfigurationError);
+
+      const unknown = join(dir, "unknown.json");
+      writeFileSync(unknown, JSON.stringify({ connection: { nope: true } }));
+      expect(() => Settings.fromEnv({ config: unknown })).toThrow(ConfigurationError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("rejects plain keys combined with a tenant or prefix", () => {
@@ -78,5 +144,17 @@ describe("Settings", () => {
 
   it("rejects an invalid url scheme", () => {
     expect(() => new Settings({ url: "http://cache:6379" })).toThrow(ConfigurationError);
+  });
+
+  it("validates and redacts control settings", () => {
+    expect(() => new Control({ mode: "relay" })).toThrow(ConfigurationError);
+    const control = new Control({
+      mode: "relay",
+      url: "wss://cloud.example.test",
+      apiKey: "super-secret",
+    });
+    expect(control.enabled).toBe(true);
+    expect(String(control)).not.toContain("super-secret");
+    expect(String(control)).toContain("***");
   });
 });

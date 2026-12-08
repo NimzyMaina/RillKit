@@ -15,6 +15,7 @@ import {
   type RedisLike,
   type StreamEntry,
 } from "./clients.js";
+import type { Desired } from "./control/directives.js";
 import { AckMessage, DecodeError, NackMessage, RejectMessage } from "./exceptions.js";
 import type { Logger } from "./logger.js";
 import { Message } from "./message.js";
@@ -297,6 +298,17 @@ export class Subscriber<T = unknown> {
     return !this.stopped;
   }
 
+  desired(): Desired {
+    return (
+      this.broker.control?.desired(this) ?? {
+        state: "RUNNING",
+        concurrency: null,
+        blockMs: null,
+        batchSize: null,
+      }
+    );
+  }
+
   laneConsumer(index: number): string {
     return laneConsumerName(this.consumer, index);
   }
@@ -331,12 +343,22 @@ export class Subscriber<T = unknown> {
   }
 
   async reconcile(): Promise<void> {
-    this.target = this.stopped ? 0 : this.concurrency;
+    const desired = this.broker.control?.desired(this);
+    const state = desired?.state ?? "RUNNING";
+    const lanes = desired?.concurrency ?? this.concurrency;
+    this.target = this.stopped || state === "DRAINING" ? 0 : lanes;
     for (let index = 0; index < this.target; index += 1) {
       if (this.lanes.has(index)) {
         continue;
       }
       const client = duplicateClient(this.broker.client);
+      client.on?.("error", (error) => {
+        if (!this.stopped) {
+          this.broker.logger.error(
+            `consumer client error: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      });
       if (client.isOpen !== true) {
         await client.connect();
       }
@@ -363,6 +385,7 @@ export class Subscriber<T = unknown> {
     this.stopped = true;
     this.target = 0;
     this.stopController.abort();
+    this.broker.control?.wake();
     this.resolveStopped();
   }
 
@@ -413,8 +436,18 @@ export class Subscriber<T = unknown> {
         if (this.stopped) {
           break;
         }
+        const control = this.broker.control;
+        const version = control?.version ?? 0;
+        const desired = control?.desired(this);
+        if (desired !== undefined && desired.state !== "RUNNING") {
+          this.touchActivity();
+          await control?.wait(version, Math.max(1000, (this.heartbeatTtl * 1000) / 3));
+          this.touchActivity();
+          continue;
+        }
+        const count = desired?.batchSize ?? this.count;
         const [remaining, inFlight] = this.idleState();
-        let block = this.blockMs;
+        let block = desired?.blockMs ?? this.blockMs;
         if (this.idleTimeout !== null) {
           if (idleExpired(remaining, inFlight)) {
             if (await this.drainOrStop(client, consumer)) {
@@ -425,7 +458,7 @@ export class Subscriber<T = unknown> {
           block = idleReadBlockMs(remaining ?? this.idleTimeout, this.blockMs, this.idleTimeout);
         }
         try {
-          const claimed = await this.claim(client, consumer);
+          const claimed = await this.claim(client, consumer, count);
           for (const message of claimed) {
             if (this.stopped) {
               break;
@@ -435,7 +468,7 @@ export class Subscriber<T = unknown> {
           if (this.stopped) {
             break;
           }
-          const messages = await this.read(client, consumer, block);
+          const messages = await this.read(client, consumer, block, count);
           for (const message of messages) {
             if (this.stopped) {
               break;
@@ -472,8 +505,13 @@ export class Subscriber<T = unknown> {
     }
   }
 
-  private async read(client: RedisLike, consumer: string, blockMs: number): Promise<Message<T>[]> {
-    const options: { COUNT: number; BLOCK?: number } = { COUNT: this.count };
+  private async read(
+    client: RedisLike,
+    consumer: string,
+    blockMs: number,
+    count = this.count,
+  ): Promise<Message<T>[]> {
+    const options: { COUNT: number; BLOCK?: number } = { COUNT: count };
     if (blockMs > 0) {
       options.BLOCK = blockMs;
     }
@@ -490,9 +528,13 @@ export class Subscriber<T = unknown> {
     return entries.map((entry) => this.message(entry, 1, consumer, client));
   }
 
-  private async claim(client: RedisLike, consumer: string): Promise<Message<T>[]> {
+  private async claim(
+    client: RedisLike,
+    consumer: string,
+    count = this.count,
+  ): Promise<Message<T>[]> {
     const pending = parsePendingReply(
-      await client.xPendingRange(this.streamKey, this.group, "-", "+", this.count, {
+      await client.xPendingRange(this.streamKey, this.group, "-", "+", count, {
         IDLE: this.claimIdleMs,
       }),
     );
@@ -781,14 +823,15 @@ export class Subscriber<T = unknown> {
     if (this.stopped) {
       return true;
     }
-    const claimed = await this.claim(client, consumer);
+    const count = this.broker.control?.desired(this).batchSize ?? this.count;
+    const claimed = await this.claim(client, consumer, count);
     for (const message of claimed) {
       await this.process(client, message);
     }
     if (this.stopped) {
       return true;
     }
-    const read = await this.read(client, consumer, 0);
+    const read = await this.read(client, consumer, 0, count);
     for (const message of read) {
       if (this.stopped) {
         break;

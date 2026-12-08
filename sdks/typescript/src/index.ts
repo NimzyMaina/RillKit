@@ -10,11 +10,18 @@ export {
 export type { RedisLike } from "./clients.js";
 export { type Codec, JsonCodec, type Schema } from "./codec.js";
 export {
+  CONTROL_MODES,
+  Control,
+  type ControlMode,
+  type ControlOptions,
+} from "./config.js";
+export {
   type Handler,
   type HandlerContext,
   type SubscribeOptions,
   Subscriber,
 } from "./consumer.js";
+export type { ControlPlane } from "./control/control-plane.js";
 export {
   ACTIONS,
   type ActionCommand,
