@@ -35,11 +35,18 @@ docker run -d --rm --name rk-redis -p 6390:6379 redis:7
 REDIS_URL=redis://localhost:6390/15 npm run test:integration
 ```
 
-The same suite runs on Valkey, Redis 6.2+ and a cluster:
+The same suite runs on Valkey and a cluster. The data-plane tests support Redis 6.2+; the tenant
+ACL tests need Redis 7+ or Valkey 8 because the ACL rule includes sharded Pub/Sub commands.
 
 ```bash
 REDIS_URL=redis://localhost:6391/15 npm run test:integration
 RILLKIT_TEST_MODE=cluster RILLKIT_TEST_CLUSTER_NODES=127.0.0.1:7101 npm run test:integration
+```
+
+Cross-language tests need `uv` and the Python SDK's dev environment:
+
+```bash
+RILLKIT_INTEROP=1 REDIS_URL=redis://localhost:6390/15 npm run test:interop
 ```
 
 Live client checks need a throwaway server:
