@@ -59,7 +59,8 @@ The first time you run the tests, install the browser: `npx playwright install c
 - `src/pages/stream/`: the Messages and DLQ tabs; `src/components/message-detail.tsx` expands one
   message or DLQ entry in place under its row (payload, trace, logs) and explains how to enable
   what the workers hide; `src/components/trace-view.tsx` draws the trace waterfall (total at the
-  top, a shared time ruler, one row per attempt, oldest first, with the wait between steps).
+  top, a shared time ruler, one row per attempt, oldest first, indented by parentage, with
+  per-step colours and the wait between steps).
 - The admin token is kept in `localStorage` (`rillkit.admin_token`) until you sign out. The
   dashboard never displays stored secrets: API keys show only their prefix, and a new key's secret
   is shown once.

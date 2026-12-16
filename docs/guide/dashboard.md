@@ -58,7 +58,7 @@ The stream's messages, newest first: time, id, status, consumer, size and a prev
 
 Click a message to expand it **in place**, right under its row (no sidebar): its status, payload, trace id, and what its handler logged, attempt by attempt. **View trace** (with `RILLKIT_TRACE_RECORDS=true` on the workers) expands the whole trace below it.
 
-![A trace waterfall: the end-to-end duration at the top, then each handler offset on a shared time ruler](/screenshots/dashboard-trace.jpg)
+![A trace waterfall: the end-to-end duration at the top, then each handler attempt oldest first, indented by parentage, with queue wait, handler time and the hand-off between steps on a shared time ruler](/screenshots/dashboard-trace.jpg)
 
 The waterfall reads top to bottom: the whole trace on one bar, a time ruler, then one row per handler attempt, oldest first and offset by when it started. Rows are indented by span parentage (a step sits under the handler that published its message) and stagger as the trace moves from stream to stream. Each row shows the stream and group, the message id, the worker and node it ran on, and its wait, handler time and total. Pale is **queue wait** (from the message's publish, or from the end of its previous attempt, to when this attempt's handler started), solid is the **handler**, each step in its own colour; every bar aligns with its stream's name. The time between two rows is the hand-off: publish, delivery and backoff, drawn as a dashed line from the previous step's end. A retry adds another row for the same message, marked `try N` on its message line, and waits from the end of the attempt before it rather than counting that attempt's handler time again.
 
