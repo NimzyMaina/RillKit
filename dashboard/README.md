@@ -32,7 +32,7 @@ npm install
 | `npm run dev:mock` | Same, but with an in-memory fake server (`VITE_MOCK=1`, `src/api/mock.ts`): two tenants, live changing data, directives that apply after a second. Any token signs in. |
 | `npm run build` | Type-checks and builds to `dist/` (base `/`). The server serves it at `/` with an SPA fallback. The mock is never part of this build. |
 | `npm run lint` / `npm run typecheck` | `tsc -b` over the app, the Vite config and the tests. |
-| `npm test` | Playwright smoke tests against mock mode (starts `dev:mock` on port 5174). |
+| `npm test` | Playwright smoke tests against mock mode (starts `dev:mock` on port 5174), plus the trace ordering check. |
 | `npm run screenshots` | Saves a screenshot of every screen to `e2e/screenshots/` (gitignored). |
 
 The first time you run the tests, install the browser: `npx playwright install chromium`.
@@ -59,7 +59,8 @@ The first time you run the tests, install the browser: `npx playwright install c
 - `src/pages/stream/`: the Messages and DLQ tabs; `src/components/message-detail.tsx` expands one
   message or DLQ entry in place under its row (payload, trace, logs) and explains how to enable
   what the workers hide; `src/components/trace-view.tsx` draws the trace waterfall (total at the
-  top, a shared time ruler, one offset row per attempt).
+  top, a shared time ruler, one row per attempt, oldest first, indented by parentage, with
+  per-step colours and the wait between steps).
 - The admin token is kept in `localStorage` (`rillkit.admin_token`) until you sign out. The
   dashboard never displays stored secrets: API keys show only their prefix, and a new key's secret
   is shown once.

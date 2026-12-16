@@ -100,8 +100,8 @@ const cards = [
         </div>
         <figure class="rk-shot">
           <div class="rk-shot__bar" aria-hidden="true"><i /><i /><i /><span>orders.raw → orders.enriched · Trace</span></div>
-          <img :src="withBase('/screenshots/dashboard-trace.jpg')" width="2216" height="1004" loading="lazy"
-            alt="A trace waterfall: the end-to-end duration at the top, a time ruler, then each handler attempt offset by its start, with stream, worker, node, queue wait and handler time." />
+          <img :src="withBase('/screenshots/dashboard-trace.jpg')" width="2216" height="1026" loading="lazy"
+            alt="A trace waterfall: the end-to-end duration at the top, a time ruler, then each handler attempt oldest first, indented by parentage, with queue wait, handler time and the hand-off between steps." />
         </figure>
       </div>
 
