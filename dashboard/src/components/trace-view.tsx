@@ -5,15 +5,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage, errorTitle, useTrace } from "@/api/queries";
 import type { TraceRecord } from "@/api/types";
 import { fmtMs, fmtTime } from "@/lib/format";
+import { orderSteps, parentDepths, queueWaitStarts } from "@/lib/trace-order";
 import { cn } from "@/lib/utils";
 
 const BAR = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5"];
-
-function colorOf(stream: string): string {
-  let hash = 0;
-  for (const ch of stream) hash = (hash + ch.charCodeAt(0)) % BAR.length;
-  return BAR[hash];
-}
 
 const OUTCOME = {
   ok: { label: "Handled", variant: "running" as const },
@@ -33,6 +28,7 @@ interface Step {
   record: TraceRecord;
   depth: number;
   gap: number;
+  waitFrom: number;
   wait: number;
   work: number;
   total: number;
@@ -41,20 +37,26 @@ interface Step {
 }
 
 function steps(records: TraceRecord[], from: number): Step[] {
-  return records.map((record, i) => {
-    const previous = records[i - 1];
-    const wait = Math.max(0, record.started_at - record.published_at);
+  const ordered = orderSteps(records);
+  const waitStarts = queueWaitStarts(ordered);
+  const depths = parentDepths(ordered);
+  return ordered.map((record, i) => {
+    const previous = ordered[i - 1];
+    const waitFrom = waitStarts[i];
+    const wait = Math.max(0, record.started_at - waitFrom);
     const work = Math.max(0, record.finished_at - record.started_at);
     return {
       record,
-      // one indentation step per hop, so a trace reads as a cascade like OpenObserve's tree
-      depth: Math.min(i, 6),
+      // one indentation step per parent span, so a step sits under the handler that published it
+      depth: Math.min(depths[i], 6),
       gap: previous ? Math.max(0, record.published_at - previous.finished_at) : 0,
+      waitFrom,
       wait,
       work,
       total: wait + work,
       offset: Math.max(0, record.published_at - from),
-      color: colorOf(record.stream),
+      // A colour per row, so neighbouring attempts of the same stream still stand apart.
+      color: BAR[i % BAR.length],
     };
   });
 }
@@ -169,7 +171,7 @@ export function TraceView({
                   <div className="text-[0.65rem] text-muted-foreground">end to end</div>
                 </div>
 
-                {rows.map(({ record: r, depth, gap, wait, work, total, offset, color }, i) => (
+                {rows.map(({ record: r, depth, gap, waitFrom, wait, work, total, offset, color }, i) => (
                   <div key={`${r.stream}\u0000${r.message_id}\u0000${r.delivery}\u0000${i}`} className="contents">
                     <div className="flex min-w-0 flex-col gap-0.5 border-t pt-2.5 pb-2" style={{ paddingLeft: depth * 18 }}>
                       <span className="flex flex-wrap items-center gap-1.5 text-sm">
@@ -195,9 +197,17 @@ export function TraceView({
                       </span>
                     </div>
                     <div className="relative h-full min-h-14 self-stretch border-t" style={GRID}>
+                      {i > 0 && gap > 0 && (
+                        <span
+                          className="absolute top-5 -translate-y-1/2 border-t border-dashed border-foreground/30"
+                          style={{ left: `${pct(r.published_at - from - gap)}%`, width: `${pct(gap)}%`, minWidth: 2 }}
+                          title={`${fmtMs(gap)} between steps`}
+                        />
+                      )}
                       <span
                         className={cn("absolute top-5 h-1.5 -translate-y-1/2 rounded-full opacity-30", color)}
-                        style={{ left: `${pct(r.published_at - from)}%`, width: `${pct(wait)}%`, minWidth: wait > 0 ? 2 : 0 }}
+                        style={{ left: `${pct(waitFrom - from)}%`, width: `${pct(wait)}%`, minWidth: wait > 0 ? 2 : 0 }}
+                        title={`${fmtMs(wait)} waiting before this attempt`}
                       />
                       <span
                         className={cn("absolute top-5 h-4 -translate-y-1/2 rounded-full", color)}
@@ -224,7 +234,11 @@ export function TraceView({
             </span>
             <span className="flex items-center gap-1.5">
               <span className="h-2.5 w-4 rounded-full bg-foreground/70" aria-hidden />
-              handler (colour per stream)
+              handler (colour per step)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-4 border-t border-dashed border-foreground/30" aria-hidden />
+              wait between steps
             </span>
             <span>metadata only · kept for one hour after the last attempt</span>
           </p>

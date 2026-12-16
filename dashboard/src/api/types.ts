@@ -380,6 +380,8 @@ export interface TraceRecord {
   /** Epoch milliseconds, from the entry id. */
   published_at: number;
   started_at: number;
+  /** Optional epoch microseconds for `started_at`, when attempts start in the same millisecond. */
+  started_us?: number;
   finished_at: number;
   outcome: "ok" | "error" | "dead_letter";
 }

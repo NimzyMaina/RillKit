@@ -10,7 +10,7 @@
     "typecheck": "tsc -b",
     "lint": "tsc -b",
     "preview": "vite preview",
-    "test": "playwright test smoke",
+    "test": "playwright test smoke trace-order",
     "screenshots": "playwright test screenshots"
   },
   "dependencies": {
